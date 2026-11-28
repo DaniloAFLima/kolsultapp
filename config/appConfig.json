@@ -9,7 +9,7 @@
     "userAgentTemplate": "{brandName}-ETL/0.1 (Gothenburg MVP; open-data research)"
   },
   "scope": {
-    "regionDisplayName": "Gothenburg / Västra Götaland",
+    "regionDisplayName": "Greater Gothenburg",
     "countryCode": "SE",
     "county": {
       "code": "14",

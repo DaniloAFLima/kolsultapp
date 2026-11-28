@@ -1,10 +1,13 @@
-import { ArrowUpRight, Briefcase, Globe, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Briefcase, Globe, MapPin, ShieldCheck } from 'lucide-react';
 import type { CompanyCardItem, CompanyModel, TrustBadgeId } from '../api/types';
+import { CompanyLogo } from './CompanyLogo';
 import { EnglishMeter } from './EnglishMeter';
 
 interface CompanyCardProps {
   company: CompanyCardItem;
   trustLabels: Map<TrustBadgeId, string>;
+  isShortlisted: boolean;
+  onToggleShortlist: (orgNr: string) => void;
   onSelectCompany: (orgNr: string, triggerEl: HTMLElement) => void;
 }
 
@@ -15,7 +18,13 @@ const MODEL_BADGE_STYLES: Record<CompanyModel, string> = {
   Hybrid: 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]',
 };
 
-export function CompanyCard({ company, trustLabels, onSelectCompany }: CompanyCardProps) {
+export function CompanyCard({
+  company,
+  trustLabels,
+  isShortlisted,
+  onToggleShortlist,
+  onSelectCompany,
+}: CompanyCardProps) {
   const modelStyle = company.company_model
     ? MODEL_BADGE_STYLES[company.company_model]
     : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]';
@@ -77,56 +86,98 @@ export function CompanyCard({ company, trustLabels, onSelectCompany }: CompanyCa
       data-testid={`company-card-${company.org_nr}`}
       className="rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors duration-150 hover:border-[#CBD5E1]"
     >
-      {/* Slot 1: Header row (Title + Company Model + Verified Trust Badges) */}
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <h2 className="font-heading text-lg font-semibold leading-[1.35] tracking-[-0.01em] text-[#0F172A]">
-            <button
-              type="button"
-              onClick={(e) => onSelectCompany(company.org_nr, e.currentTarget)}
-              className="text-left hover:text-[#0F766E] focus:outline-none"
-            >
-              {company.display_name}
-            </button>
-          </h2>
-          {company.company_model && (
-            <span
-              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${modelStyle}`}
-            >
-              {company.company_model}
-            </span>
-          )}
+      {/* Slot 1: Logo + Header row (Title + Company Model + Verified Trust Badges + Shortlist) */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <CompanyLogo
+            orgNr={company.org_nr}
+            displayName={company.display_name}
+            logoUrl={company.logo_url}
+            websiteDomain={company.website_domain}
+            size="sm"
+          />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-heading text-lg font-semibold leading-[1.35] tracking-[-0.01em] text-[#0F172A]">
+                <button
+                  type="button"
+                  onClick={(e) => onSelectCompany(company.org_nr, e.currentTarget)}
+                  className="text-left hover:text-[#0F766E] focus:outline-none"
+                >
+                  {company.display_name}
+                </button>
+              </h2>
+              {company.company_model && (
+                <span
+                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${modelStyle}`}
+                >
+                  {company.company_model}
+                </span>
+              )}
+            </div>
+
+            {company.top_municipalities.length > 0 && (
+              <div className="mt-0.5 flex items-center gap-1 text-xs text-[#475569]">
+                <MapPin className="h-3 w-3 shrink-0 text-[#475569]" aria-hidden="true" />
+                <span>{company.top_municipalities.join(' · ')}</span>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Strictly verified trust badges only (never warning icons for non-Almega firms) */}
-        {company.trust_badges.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {company.trust_badges.map((badgeId) => {
-              // Avoid redundant Kollektivavtal pill when Almega/IF authorization already implies it
-              if (
-                badgeId === 'kollektivavtal' &&
-                (company.trust_badges.includes('almega_kompetensforetagen') ||
-                  company.trust_badges.includes('innovationsforetagen'))
-              ) {
-                return null;
-              }
-              return (
-                <span
-                  key={badgeId}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#99F6E4] bg-[#F0FDFA] px-2 py-0.5 text-xs font-medium text-[#115E59]"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{trustLabels.get(badgeId) ?? badgeId}</span>
-                </span>
-              );
-            })}
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {/* Strictly verified trust badges only (never warning icons for non-Almega firms) */}
+          {company.trust_badges.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {company.trust_badges.map((badgeId) => {
+                if (
+                  badgeId === 'kollektivavtal' &&
+                  (company.trust_badges.includes('almega_kompetensforetagen') ||
+                    company.trust_badges.includes('innovationsforetagen'))
+                ) {
+                  return null;
+                }
+                return (
+                  <span
+                    key={badgeId}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#99F6E4] bg-[#F0FDFA] px-2 py-0.5 text-xs font-medium text-[#115E59]"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{trustLabels.get(badgeId) ?? badgeId}</span>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          <button
+            type="button"
+            aria-pressed={isShortlisted}
+            aria-label={
+              isShortlisted
+                ? `Remove ${company.display_name} from shortlist`
+                : `Save ${company.display_name} to shortlist`
+            }
+            data-testid={`shortlist-toggle-${company.org_nr}`}
+            onClick={() => onToggleShortlist(company.org_nr)}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+              isShortlisted
+                ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
+                : 'border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:border-[#CBD5E1] hover:bg-[#F1F5F9]'
+            }`}
+          >
+            <Bookmark
+              className="h-4 w-4"
+              fill={isShortlisted ? 'currentColor' : 'none'}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
       </div>
 
-      {/* Slot 2: Concise summary + seniority */}
+      {/* Slot 2: Concise summary */}
       {company.summary_en && (
-        <p className="mt-2 line-clamp-2 max-w-[68ch] text-sm leading-[1.55] text-[#334155]">
+        <p className="mt-2.5 line-clamp-2 max-w-[68ch] text-sm leading-[1.55] text-[#334155]">
           {company.summary_en}
         </p>
       )}

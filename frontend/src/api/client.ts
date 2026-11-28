@@ -54,7 +54,8 @@ export function fetchMeta(signal?: AbortSignal): Promise<MetaResponse> {
 export function fetchCompanies(
   filters: DirectoryFiltersState,
   pageSize = 24,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  shortlistOrgNrs: string[] = []
 ): Promise<CompaniesListResponse> {
   const params = new URLSearchParams();
   if (filters.q.trim()) {
@@ -68,6 +69,14 @@ export function fetchCompanies(
   }
   if (filters.active) {
     params.set('active', 'true');
+  }
+  if (filters.source) {
+    params.set('source', filters.source);
+  }
+  if (filters.shortlist) {
+    for (const org of shortlistOrgNrs) {
+      params.append('org_nr', org);
+    }
   }
   for (const v of filters.vertical) {
     params.append('vertical', v);

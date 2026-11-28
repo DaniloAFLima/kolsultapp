@@ -8,6 +8,8 @@ import {
 import type {
   CompaniesListResponse,
   CompanyDetailResponse,
+  CompanyModel,
+  DiscoverySource,
   MetaResponse,
   TrustBadgeId,
 } from './api/types';
@@ -18,9 +20,11 @@ import { CompanyDetailDrawer } from './components/CompanyDetailDrawer';
 import { EmptyState } from './components/EmptyState';
 import { FilterSidebar } from './components/FilterSidebar';
 import { Header } from './components/Header';
+import { MethodologyModal } from './components/MethodologyModal';
 import { MobileFilterDrawer } from './components/MobileFilterDrawer';
 import { appConfig } from './config/appConfig';
 import { useDirectoryUrlState } from './hooks/useDirectoryUrlState';
+import { useShortlist } from './hooks/useShortlist';
 
 const PAGE_SIZE = 24;
 
@@ -34,6 +38,7 @@ export function App() {
   const [isRefetching, setIsRefetching] = useState(false);
 
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [methodologyOpen, setMethodologyOpen] = useState(false);
   const [retryCounter, setRetryCounter] = useState(0);
 
   const [detailData, setDetailData] = useState<CompanyDetailResponse | null>(null);
@@ -47,6 +52,16 @@ export function App() {
   const taxonomy = meta?.taxonomy ?? appConfig.taxonomy;
 
   const {
+    shortlist,
+    shortlistOrgNrs,
+    shortlistCount,
+    isShortlisted,
+    toggleShortlist,
+    updateShortlistItem,
+    exportShortlistCsv,
+  } = useShortlist();
+
+  const {
     filters,
     searchInput,
     activeFilterCount,
@@ -54,6 +69,8 @@ export function App() {
     toggleArrayFilter,
     setMinEn,
     setActiveOnly,
+    setSource,
+    setShortlistOnly,
     setSort,
     setPage,
     openCompanyDrawer,
@@ -85,11 +102,31 @@ export function App() {
     return () => controller.abort();
   }, [retryCounter]);
 
-  // Fetch /api/v1/companies whenever URL filters change
+  // Fetch /api/v1/companies whenever URL filters or shortlist selection change
+  const shortlistKey = filters.shortlist ? shortlistOrgNrs.join(',') : '';
   useEffect(() => {
     const controller = new AbortController();
     let refetchTimer: number | null = null;
     setListError(null);
+
+    if (filters.shortlist && shortlistOrgNrs.length === 0) {
+      setListData((prev) => ({
+        total: 0,
+        page: 1,
+        page_size: PAGE_SIZE,
+        total_pages: 0,
+        items: [],
+        facets: prev?.facets ?? {
+          models: [],
+          verticals: [],
+          seniorities: [],
+          trust_badges: [],
+        },
+      }));
+      setIsInitialLoading(false);
+      setIsRefetching(false);
+      return () => controller.abort();
+    }
 
     if (listData === null) {
       setIsInitialLoading(true);
@@ -97,7 +134,7 @@ export function App() {
       refetchTimer = window.setTimeout(() => setIsRefetching(true), 120);
     }
 
-    fetchCompanies(filters, PAGE_SIZE, controller.signal)
+    fetchCompanies(filters, PAGE_SIZE, controller.signal, shortlistOrgNrs)
       .then((res) => {
         setListData(res);
         setIsInitialLoading(false);
@@ -114,7 +151,7 @@ export function App() {
       controller.abort();
       if (refetchTimer !== null) window.clearTimeout(refetchTimer);
     };
-  }, [filters, retryCounter]);
+  }, [filters, shortlistKey, retryCounter]);
 
   // Fetch /api/v1/companies/{org_nr} when ?company= is set
   useEffect(() => {
@@ -158,6 +195,46 @@ export function App() {
     setRetryCounter((c) => c + 1);
   }, []);
 
+  const handleToggleQuickModel = useCallback(
+    (model: CompanyModel) => {
+      const isOnlyThis = filters.model.length === 1 && filters.model[0] === model;
+      if (isOnlyThis) {
+        toggleArrayFilter('model', model);
+      } else {
+        // Toggle off any others via clear + toggle, or toggle directly
+        for (const existing of filters.model) {
+          if (existing !== model) {
+            removeSingleFilter('model', existing);
+          }
+        }
+        if (!filters.model.includes(model)) {
+          toggleArrayFilter('model', model);
+        }
+      }
+    },
+    [filters.model, toggleArrayFilter, removeSingleFilter]
+  );
+
+  const handleToggleQuickMinEn = useCallback(
+    (val: number) => {
+      setMinEn(filters.min_en === val ? null : val);
+    },
+    [filters.min_en, setMinEn]
+  );
+
+  const handleToggleQuickSource = useCallback(
+    (src: DiscoverySource) => {
+      setSource(filters.source === src ? null : src);
+    },
+    [filters.source, setSource]
+  );
+
+  const handleExportShortlistCsv = useCallback(() => {
+    if (listData && listData.items.length > 0) {
+      exportShortlistCsv(listData.items);
+    }
+  }, [listData, exportShortlistCsv]);
+
   const totalEligible = meta?.datasetStats.totalEligibleCompanies ?? listData?.total ?? 0;
   const activelyHiringCount = meta?.datasetStats.activelyHiringCompanies ?? 0;
   const combinedError = metaError || listError;
@@ -189,10 +266,20 @@ export function App() {
         brandName={brandName}
         tagline={tagline}
         regionDisplayName={regionDisplayName}
+        datasetStats={meta?.datasetStats ?? null}
         searchInput={searchInput}
         onSearchChange={updateSearchInput}
         activeFilterCount={activeFilterCount}
+        filters={filters}
+        shortlistCount={shortlistCount}
+        canExportCsv={Boolean(listData && listData.items.length > 0)}
         onOpenMobileFilters={() => setMobileFiltersOpen(true)}
+        onOpenMethodology={() => setMethodologyOpen(true)}
+        onToggleQuickModel={handleToggleQuickModel}
+        onToggleQuickMinEn={handleToggleQuickMinEn}
+        onToggleQuickSource={handleToggleQuickSource}
+        onToggleShortlistFilter={() => setShortlistOnly(!filters.shortlist)}
+        onExportCsv={handleExportShortlistCsv}
       />
 
       <main className="mx-auto max-w-[1280px] px-4 py-6 sm:px-6">
@@ -255,6 +342,8 @@ export function App() {
                         key={company.org_nr}
                         company={company}
                         trustLabels={trustLabels}
+                        isShortlisted={isShortlisted(company.org_nr)}
+                        onToggleShortlist={toggleShortlist}
                         onSelectCompany={handleSelectCompany}
                       />
                     ))}
@@ -305,12 +394,21 @@ export function App() {
         {sidebarContent}
       </MobileFilterDrawer>
 
+      <MethodologyModal
+        isOpen={methodologyOpen}
+        onClose={() => setMethodologyOpen(false)}
+      />
+
       <CompanyDetailDrawer
         orgNr={filters.company}
         detail={detailData}
         loading={detailLoading}
         error={detailError}
         trustLabels={trustLabels}
+        isShortlisted={filters.company ? isShortlisted(filters.company) : false}
+        shortlistEntry={filters.company ? shortlist[filters.company] : undefined}
+        onToggleShortlist={toggleShortlist}
+        onUpdateShortlist={updateShortlistItem}
         onClose={handleCloseDrawer}
         onRetry={handleRetryAll}
       />

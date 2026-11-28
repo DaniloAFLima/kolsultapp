@@ -43,6 +43,7 @@ export interface MetaResponse {
     totalEligibleCompanies: number;
     activelyHiringCompanies: number;
     totalActiveVgrRoles: number;
+    englishFriendly50PlusCompanies: number;
     lastUpdatedAt: string | null;
   };
 }
@@ -71,6 +72,9 @@ export interface CompanyCardItem {
   has_gothenburg_office: boolean;
   website_url: string | null;
   careers_url: string | null;
+  logo_url: string | null;
+  website_domain: string | null;
+  top_municipalities: string[];
   trust_badges: TrustBadgeId[];
   verticals: string[];
   seniority_profiles: string[];
@@ -113,6 +117,11 @@ export interface JobPostingSummary {
   is_active: boolean;
 }
 
+export interface LabelCount {
+  label: string;
+  count: number;
+}
+
 export interface CompanyDetailResponse extends CompanyCardItem {
   sni_primary_code: string | null;
   sni_primary_label: string | null;
@@ -122,6 +131,9 @@ export interface CompanyDetailResponse extends CompanyCardItem {
   classification_confidence: number;
   evidence_quotes: EvidenceQuote[];
   kollektivavtal_evidence: string | null;
+  has_website_evidence: boolean;
+  municipality_breakdown: LabelCount[];
+  top_role_areas: LabelCount[];
   active_postings: JobPostingSummary[];
 }
 
@@ -130,6 +142,8 @@ export interface DirectoryFiltersState {
   model: CompanyModel[];
   min_en: number | null;
   active: boolean;
+  source: DiscoverySource | null;
+  shortlist: boolean;
   vertical: string[];
   seniority: string[];
   trust: TrustBadgeId[];

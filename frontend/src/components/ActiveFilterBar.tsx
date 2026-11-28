@@ -39,6 +39,12 @@ export function ActiveFilterBar({
   if (filters.active) {
     chips.push({ key: 'active', type: 'active', label: 'Live on Platsbanken' });
   }
+  if (filters.source === 'curated_flagship') {
+    chips.push({ key: 'source:curated_flagship', type: 'source', label: 'Career-site / Curated' });
+  }
+  if (filters.shortlist) {
+    chips.push({ key: 'shortlist', type: 'shortlist', label: 'My Shortlist' });
+  }
   for (const v of filters.vertical) {
     chips.push({ key: `vertical:${v}`, type: 'vertical', value: v, label: v });
   }

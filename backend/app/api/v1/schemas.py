@@ -78,6 +78,7 @@ class DatasetStats(BaseModel):
     totalEligibleCompanies: int = Field(..., ge=0)
     activelyHiringCompanies: int = Field(..., ge=0)
     totalActiveVgrRoles: int = Field(..., ge=0)
+    englishFriendly50PlusCompanies: int = Field(..., ge=0)
     lastUpdatedAt: Optional[str] = None
 
 
@@ -120,6 +121,9 @@ class CompanyCardItem(BaseModel):
     has_gothenburg_office: bool
     website_url: Optional[str] = None
     careers_url: Optional[str] = None
+    logo_url: Optional[str] = None
+    website_domain: Optional[str] = None
+    top_municipalities: list[str] = Field(default_factory=list)
     trust_badges: list[TrustBadgeId]
     verticals: list[Vertical]
     seniority_profiles: list[SeniorityProfile]
@@ -161,6 +165,13 @@ class JobPostingSummary(BaseModel):
     is_active: bool = True
 
 
+class LabelCount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    count: int = Field(..., ge=0)
+
+
 class CompanyDetailResponse(CompanyCardItem):
     model_config = ConfigDict(extra="forbid")
 
@@ -172,4 +183,7 @@ class CompanyDetailResponse(CompanyCardItem):
     classification_confidence: float = Field(..., ge=0.0, le=1.0)
     evidence_quotes: list[EvidenceQuote]
     kollektivavtal_evidence: Optional[str] = None
+    has_website_evidence: bool = False
+    municipality_breakdown: list[LabelCount] = Field(default_factory=list)
+    top_role_areas: list[LabelCount] = Field(default_factory=list)
     active_postings: list[JobPostingSummary]

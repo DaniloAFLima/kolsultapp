@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CompanyModel,
   DirectoryFiltersState,
+  DiscoverySource,
   SortOption,
   TrustBadgeId,
 } from '../api/types';
@@ -39,12 +40,17 @@ export function parseUrlState(search: string): DirectoryFiltersState {
   const pageNum = Number(params.get('page') || '1');
   const companyRaw = params.get('company');
   const company = companyRaw && /^[0-9]{10}$/.test(companyRaw.trim()) ? companyRaw.trim() : null;
+  const sourceRaw = params.get('source');
+  const source: DiscoverySource | null =
+    sourceRaw === 'curated_flagship' || sourceRaw === 'platsbanken' ? sourceRaw : null;
 
   return {
     q: params.get('q') || '',
     model: parseCsvList(params.get('model'), VALID_MODELS) as CompanyModel[],
     min_en: parseMinEn(params.get('min_en')),
     active: params.get('active') === '1' || params.get('active') === 'true',
+    source,
+    shortlist: params.get('shortlist') === '1' || params.get('shortlist') === 'true',
     vertical: parseCsvList(params.get('vertical'), VALID_VERTICALS),
     seniority: parseCsvList(params.get('seniority'), VALID_SENIORITIES),
     trust: parseCsvList(params.get('trust'), VALID_TRUST) as TrustBadgeId[],
@@ -60,6 +66,8 @@ function buildSearchString(state: DirectoryFiltersState): string {
   if (state.model.length > 0) params.set('model', state.model.join(','));
   if (state.min_en !== null) params.set('min_en', String(state.min_en));
   if (state.active) params.set('active', '1');
+  if (state.source) params.set('source', state.source);
+  if (state.shortlist) params.set('shortlist', '1');
   if (state.vertical.length > 0) params.set('vertical', state.vertical.join(','));
   if (state.seniority.length > 0) params.set('seniority', state.seniority.join(','));
   if (state.trust.length > 0) params.set('trust', state.trust.join(','));
@@ -156,6 +164,20 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
     [filters, commitState]
   );
 
+  const setSource = useCallback(
+    (source: DiscoverySource | null) => {
+      commitState({ ...filters, source, page: 1 });
+    },
+    [filters, commitState]
+  );
+
+  const setShortlistOnly = useCallback(
+    (shortlist: boolean) => {
+      commitState({ ...filters, shortlist, page: 1 });
+    },
+    [filters, commitState]
+  );
+
   const setSort = useCallback(
     (sort: SortOption) => {
       commitState({ ...filters, sort, page: 1 });
@@ -192,6 +214,8 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
       model: [],
       min_en: null,
       active: false,
+      source: null,
+      shortlist: false,
       vertical: [],
       seniority: [],
       trust: [],
@@ -210,6 +234,10 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
         commitState({ ...filters, min_en: null, page: 1 });
       } else if (type === 'active') {
         commitState({ ...filters, active: false, page: 1 });
+      } else if (type === 'source') {
+        commitState({ ...filters, source: null, page: 1 });
+      } else if (type === 'shortlist') {
+        commitState({ ...filters, shortlist: false, page: 1 });
       } else if (
         (type === 'model' || type === 'vertical' || type === 'seniority' || type === 'trust') &&
         value
@@ -230,6 +258,8 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
     filters.model.length +
     (filters.min_en !== null ? 1 : 0) +
     (filters.active ? 1 : 0) +
+    (filters.source ? 1 : 0) +
+    (filters.shortlist ? 1 : 0) +
     filters.vertical.length +
     filters.seniority.length +
     filters.trust.length;
@@ -242,6 +272,8 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
     toggleArrayFilter,
     setMinEn,
     setActiveOnly,
+    setSource,
+    setShortlistOnly,
     setSort,
     setPage,
     openCompanyDrawer,

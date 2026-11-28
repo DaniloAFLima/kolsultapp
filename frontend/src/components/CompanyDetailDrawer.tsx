@@ -1,16 +1,21 @@
 import { useEffect, useRef } from 'react';
 import {
   ArrowUpRight,
+  Bookmark,
   Building2,
   ExternalLink,
   Globe,
+  MapPin,
   Quote,
   Search,
   ShieldCheck,
+  Users,
   X,
 } from 'lucide-react';
 import type { CompanyDetailResponse, TrustBadgeId } from '../api/types';
 import { formatOrgNrDisplay } from '../config/appConfig';
+import type { ShortlistEntry, ShortlistStatus } from '../hooks/useShortlist';
+import { CompanyLogo } from './CompanyLogo';
 import { EnglishMeter } from './EnglishMeter';
 
 interface CompanyDetailDrawerProps {
@@ -19,9 +24,15 @@ interface CompanyDetailDrawerProps {
   loading: boolean;
   error: string | null;
   trustLabels: Map<TrustBadgeId, string>;
+  isShortlisted: boolean;
+  shortlistEntry: ShortlistEntry | undefined;
+  onToggleShortlist: (orgNr: string) => void;
+  onUpdateShortlist: (orgNr: string, patch: Partial<ShortlistEntry>) => void;
   onClose: () => void;
   onRetry: () => void;
 }
+
+const SHORTLIST_STATUSES: ShortlistStatus[] = ['To Review', 'Contacted', 'Applied'];
 
 export function CompanyDetailDrawer({
   orgNr,
@@ -29,6 +40,10 @@ export function CompanyDetailDrawer({
   loading,
   error,
   trustLabels,
+  isShortlisted,
+  shortlistEntry,
+  onToggleShortlist,
+  onUpdateShortlist,
   onClose,
   onRetry,
 }: CompanyDetailDrawerProps) {
@@ -47,7 +62,7 @@ export function CompanyDetailDrawer({
       }
       if (e.key === 'Tab' && panelRef.current) {
         const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
         );
         if (focusables.length === 0) return;
         const first = focusables[0];
@@ -75,6 +90,22 @@ export function CompanyDetailDrawer({
         `${detail.display_name} Göteborg`
       )}`
     : null;
+  const linkedInRecruitersUrl = detail
+    ? `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
+        `${detail.display_name} Göteborg recruiter OR konsultchef OR talent`
+      )}`
+    : null;
+
+  const evidenceSummaryLabel = (() => {
+    if (!detail) return '';
+    if (detail.has_website_evidence && detail.en_sample_size > 0) {
+      return `Evidence: Official website + ${detail.en_sample_size} Platsbanken ads`;
+    }
+    if (detail.has_website_evidence) {
+      return 'Evidence: Official website (Curated flagship)';
+    }
+    return `Evidence: ${detail.en_sample_size} Platsbanken ads`;
+  })();
 
   return (
     <div
@@ -92,47 +123,79 @@ export function CompanyDetailDrawer({
       >
         {/* Drawer Header */}
         <div className="flex items-start justify-between gap-4 border-b border-[#E2E8F0] px-6 py-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-heading text-xl font-bold tracking-[-0.01em] text-[#0F172A]">
-                {detail ? detail.display_name : 'Loading company...'}
-              </h2>
-              {detail?.company_model && (
-                <span className="rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2 py-0.5 text-xs font-semibold text-[#334155]">
-                  {detail.company_model}
-                </span>
-              )}
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#475569]">
-              <span className="tabular-nums">Org.nr: {formattedOrgNr}</span>
-              <a
-                href={allabolagUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-[#0F766E] hover:underline"
-              >
-                <span>Allabolag</span>
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-              {detail?.hq_municipality && (
-                <span className="inline-flex items-center gap-1">
-                  <Building2 className="h-3 w-3" aria-hidden="true" />
-                  {detail.hq_municipality}
-                </span>
-              )}
+          <div className="flex items-start gap-3 min-w-0">
+            {detail && (
+              <CompanyLogo
+                orgNr={detail.org_nr}
+                displayName={detail.display_name}
+                logoUrl={detail.logo_url}
+                websiteDomain={detail.website_domain}
+                size="md"
+              />
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-heading text-xl font-bold tracking-[-0.01em] text-[#0F172A]">
+                  {detail ? detail.display_name : 'Loading company...'}
+                </h2>
+                {detail?.company_model && (
+                  <span className="rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2 py-0.5 text-xs font-semibold text-[#334155]">
+                    {detail.company_model}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[#475569]">
+                <span className="tabular-nums">Org.nr: {formattedOrgNr}</span>
+                <a
+                  href={allabolagUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-[#0F766E] hover:underline"
+                >
+                  <span>Allabolag</span>
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+                {detail?.hq_municipality && (
+                  <span className="inline-flex items-center gap-1">
+                    <Building2 className="h-3 w-3" aria-hidden="true" />
+                    {detail.hq_municipality}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <button
-            ref={closeBtnRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close company profile"
-            data-testid="drawer-close"
-            className="rounded-lg p-2 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={isShortlisted}
+              onClick={() => onToggleShortlist(orgNr)}
+              data-testid="drawer-shortlist-toggle"
+              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                isShortlisted
+                  ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
+                  : 'border-[#CBD5E1] bg-[#FFFFFF] text-[#334155] hover:bg-[#F1F5F9]'
+              }`}
+            >
+              <Bookmark
+                className="h-3.5 w-3.5"
+                fill={isShortlisted ? 'currentColor' : 'none'}
+                aria-hidden="true"
+              />
+              <span>{isShortlisted ? 'Saved' : 'Save'}</span>
+            </button>
+
+            <button
+              ref={closeBtnRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close company profile"
+              data-testid="drawer-close"
+              className="rounded-lg p-2 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Drawer Body */}
@@ -200,7 +263,58 @@ export function CompanyDetailDrawer({
                     <span>LinkedIn Gothenburg</span>
                   </a>
                 )}
+                {linkedInRecruitersUrl && (
+                  <a
+                    href={linkedInRecruitersUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="linkedin-recruiters-link"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9]"
+                  >
+                    <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>LinkedIn Recruiters</span>
+                  </a>
+                )}
               </div>
+
+              {/* Personal Shortlist Notes & Status (localStorage) */}
+              {isShortlisted && shortlistEntry && (
+                <section
+                  data-testid="drawer-shortlist-panel"
+                  className="rounded-lg border border-[#99F6E4] bg-[#F0FDFA]/60 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#115E59]">
+                      Personal Shortlist Tracker
+                    </h3>
+                    <div className="flex items-center gap-1.5">
+                      {SHORTLIST_STATUSES.map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => onUpdateShortlist(detail.org_nr, { status: st })}
+                          className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
+                            shortlistEntry.status === st
+                              ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                              : 'border-[#CBD5E1] bg-[#FFFFFF] text-[#334155] hover:bg-[#F1F5F9]'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <textarea
+                    value={shortlistEntry.note}
+                    onChange={(e) =>
+                      onUpdateShortlist(detail.org_nr, { note: e.target.value })
+                    }
+                    rows={2}
+                    placeholder="Add personal notes (recruiter contact, assignment fit, application date)..."
+                    className="mt-2.5 w-full rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0F172A] placeholder:text-[#475569] focus:border-[#0F766E] focus:outline-none"
+                  />
+                </section>
+              )}
 
               {/* Summary & Verticals */}
               <section>
@@ -267,8 +381,8 @@ export function CompanyDetailDrawer({
                 </section>
               )}
 
-              {/* Platsbanken Language & Hiring Signal */}
-              <section className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+              {/* Platsbanken Language, Municipalities & Role Areas */}
+              <section className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
@@ -303,17 +417,49 @@ export function CompanyDetailDrawer({
                     )}
                   </div>
                 </div>
+
+                {detail.municipality_breakdown.length > 0 && (
+                  <div className="border-t border-[#E2E8F0] pt-2.5 text-xs text-[#334155]">
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#475569]">
+                      <MapPin className="h-3 w-3" aria-hidden="true" />
+                      90d Municipalities:
+                    </span>{' '}
+                    <span className="tabular-nums">
+                      {detail.municipality_breakdown
+                        .map((m) => `${m.label} (${m.count})`)
+                        .join(' · ')}
+                    </span>
+                  </div>
+                )}
+
+                {detail.top_role_areas.length > 0 && (
+                  <div className="border-t border-[#E2E8F0] pt-2.5">
+                    <div className="text-xs font-semibold text-[#475569]">
+                      Top 90d Hiring Role Areas
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {detail.top_role_areas.map((ra) => (
+                        <span
+                          key={ra.label}
+                          className="tabular-nums rounded-md border border-[#E2E8F0] bg-[#FFFFFF] px-2 py-0.5 text-xs text-[#334155]"
+                        >
+                          {ra.label} ({ra.count})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </section>
 
-              {/* Model Rationale & Evidence Quotes */}
+              {/* Model Rationale & Factual Evidence Provenance */}
               {(detail.model_rationale_en || detail.evidence_quotes.length > 0) && (
                 <section>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
                       Model Classification Provenance
                     </h3>
-                    <span className="tabular-nums text-xs text-[#475569]">
-                      Confidence: {Math.round(detail.classification_confidence * 100)}%
+                    <span className="tabular-nums rounded-md bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-[#334155]">
+                      {evidenceSummaryLabel}
                     </span>
                   </div>
                   {detail.model_rationale_en && (

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS companies (
     has_gothenburg_office           BOOLEAN NOT NULL DEFAULT TRUE,
     website_url                     TEXT,
     careers_url                     TEXT,
+    logo_url                        TEXT,
 
     -- Verified Trust & Collective Agreement Badges
     has_almega_kompetensforetagen   BOOLEAN NOT NULL DEFAULT FALSE,

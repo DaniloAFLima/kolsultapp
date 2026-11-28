@@ -25,10 +25,11 @@ def test_meta_endpoint_matches_app_config_and_stats(api_client: TestClient) -> N
     data = resp.json()
 
     assert data["brand"]["name"] == cfg.brand.name
-    assert data["scope"]["regionDisplayName"] == cfg.scope.regionDisplayName
+    assert data["scope"]["regionDisplayName"] == "Greater Gothenburg"
     assert data["datasetStats"]["totalEligibleCompanies"] == 91
     assert data["datasetStats"]["activelyHiringCompanies"] > 0
     assert data["datasetStats"]["totalActiveVgrRoles"] > 0
+    assert data["datasetStats"]["englishFriendly50PlusCompanies"] >= 15
 
 
 def test_companies_list_curated_brokers_and_aleido_cgi_verticals(api_client: TestClient) -> None:
@@ -73,6 +74,21 @@ def test_companies_list_curated_brokers_and_aleido_cgi_verticals(api_client: Tes
             assert not seen_null, "Non-null english_ratio_pct appeared after NULL ratio"
 
 
+    # 6. Curated flagship source filter + domain/logo fields
+    curated = api_client.get("/api/v1/companies?source=curated_flagship&page_size=50").json()
+    assert curated["total"] == 12
+    for item in curated["items"]:
+        assert item["discovery_source"] == "curated_flagship"
+        assert item["website_domain"] is not None
+
+    # 7. Shortlist org_nr list filter
+    shortlisted = api_client.get(
+        "/api/v1/companies?org_nr=5567679849&org_nr=5565878708"
+    ).json()
+    assert shortlisted["total"] == 2
+    assert {i["org_nr"] for i in shortlisted["items"]} == {"5567679849", "5565878708"}
+
+
 def test_company_detail_validation_and_provenance(api_client: TestClient) -> None:
     # Valid curated broker (Ework Group AB)
     resp = api_client.get("/api/v1/companies/5565878708")
@@ -82,6 +98,8 @@ def test_company_detail_validation_and_provenance(api_client: TestClient) -> Non
     assert detail["discovery_source"] == "curated_flagship"
     assert detail["hiring_signal_mode"] == "broker_portal"
     assert detail["careers_url"] == "https://www.eworkgroup.com/sv/hitta-uppdrag"
+    assert detail["website_domain"] == "eworkgroup.com"
+    assert detail["has_website_evidence"] is True
     assert detail["english_ratio_pct"] is None
     assert detail["en_sample_size"] == 0
 
@@ -89,6 +107,9 @@ def test_company_detail_validation_and_provenance(api_client: TestClient) -> Non
     alten = api_client.get("/api/v1/companies/5564207453").json()
     assert alten["hiring_signal_mode"] == "platsbanken_tracked"
     assert len(alten["active_postings"]) > 0
+    assert len(alten["municipality_breakdown"]) > 0
+    assert len(alten["top_role_areas"]) > 0
+    assert alten["has_website_evidence"] is True
 
     # Invalid org_nr format -> 422
     assert api_client.get("/api/v1/companies/556420-7453").status_code == 422

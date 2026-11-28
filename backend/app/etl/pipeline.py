@@ -574,6 +574,14 @@ def run_pipeline(
 
             live_count = len(g.live_ads)
             final_careers_url = g.curated_careers_url or res.extracted_careers_url
+            logo_url = next(
+                (
+                    str(a["logo_url"]).strip()
+                    for a in (g.live_ads + g.hist_ads)
+                    if isinstance(a.get("logo_url"), str) and str(a["logo_url"]).strip()
+                ),
+                None,
+            )
             upsert_company(
                 conn,
                 {
@@ -591,6 +599,7 @@ def run_pipeline(
                     "has_gothenburg_office": True,
                     "website_url": outcome.resolved_website_url,
                     "careers_url": final_careers_url,
+                    "logo_url": logo_url,
                     "has_almega_kompetensforetagen": has_kf,
                     "has_innovationsforetagen": has_if,
                     "has_kollektivavtal": has_kollektivavtal,

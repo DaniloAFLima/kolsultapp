@@ -7,8 +7,25 @@ import json
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
+from urllib.parse import urlparse
 
 from app.core.org_nr import validate_org_nr
+
+_ATS_HOSTS_FOR_DOMAIN: frozenset[str] = frozenset(
+    {
+        "teamtailor.com",
+        "ponty-system.se",
+        "weselect.com",
+        "recman.page",
+        "arbetsformedlingen.se",
+        "platsbanken.se",
+        "workday.com",
+        "myworkdayjobs.com",
+        "varbi.com",
+        "reachmee.com",
+        "jobylon.com",
+    }
+)
 
 
 def utc_now_iso() -> str:
@@ -36,6 +53,7 @@ def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
         "has_gothenburg_office": int(bool(data.get("has_gothenburg_office", True))),
         "website_url": data.get("website_url"),
         "careers_url": data.get("careers_url"),
+        "logo_url": data.get("logo_url"),
         "has_almega_kompetensforetagen": int(bool(data.get("has_almega_kompetensforetagen", False))),
         "has_innovationsforetagen": int(bool(data.get("has_innovationsforetagen", False))),
         "has_kollektivavtal": int(bool(data.get("has_kollektivavtal", False))),
@@ -63,7 +81,7 @@ def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
             discovery_source, hiring_signal_mode,
             company_model, summary_en,
             sni_primary_code, sni_primary_label, hq_municipality,
-            has_gothenburg_office, website_url, careers_url,
+            has_gothenburg_office, website_url, careers_url, logo_url,
             has_almega_kompetensforetagen, has_innovationsforetagen, has_kollektivavtal,
             almega_verified_at, trust_source_url,
             sampled_ads_count, english_ads_count, swedish_ads_count,
@@ -77,7 +95,7 @@ def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
             :discovery_source, :hiring_signal_mode,
             :company_model, :summary_en,
             :sni_primary_code, :sni_primary_label, :hq_municipality,
-            :has_gothenburg_office, :website_url, :careers_url,
+            :has_gothenburg_office, :website_url, :careers_url, :logo_url,
             :has_almega_kompetensforetagen, :has_innovationsforetagen, :has_kollektivavtal,
             :almega_verified_at, :trust_source_url,
             :sampled_ads_count, :english_ads_count, :swedish_ads_count,
@@ -102,6 +120,7 @@ def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
             has_gothenburg_office = excluded.has_gothenburg_office,
             website_url = COALESCE(excluded.website_url, companies.website_url),
             careers_url = COALESCE(excluded.careers_url, companies.careers_url),
+            logo_url = COALESCE(excluded.logo_url, companies.logo_url),
             has_almega_kompetensforetagen = excluded.has_almega_kompetensforetagen,
             has_innovationsforetagen = excluded.has_innovationsforetagen,
             has_kollektivavtal = excluded.has_kollektivavtal,
@@ -355,6 +374,7 @@ def get_meta_stats(conn: sqlite3.Connection) -> dict[str, Any]:
             COUNT(*) AS total_eligible,
             COALESCE(SUM(CASE WHEN active_vgr_roles_count > 0 THEN 1 ELSE 0 END), 0) AS actively_hiring,
             COALESCE(SUM(active_vgr_roles_count), 0) AS total_active_roles,
+            COALESCE(SUM(CASE WHEN sampled_ads_count > 0 AND english_ratio_pct >= 50.0 THEN 1 ELSE 0 END), 0) AS en_50_plus,
             MAX(updated_at) AS last_updated_at
         FROM companies
         WHERE is_directory_eligible = 1
@@ -364,8 +384,26 @@ def get_meta_stats(conn: sqlite3.Connection) -> dict[str, Any]:
         "totalEligibleCompanies": int(row["total_eligible"] or 0),
         "activelyHiringCompanies": int(row["actively_hiring"] or 0),
         "totalActiveVgrRoles": int(row["total_active_roles"] or 0),
+        "englishFriendly50PlusCompanies": int(row["en_50_plus"] or 0),
         "lastUpdatedAt": row["last_updated_at"],
     }
+
+
+def _extract_website_domain(website_url: str | None, careers_url: str | None) -> str | None:
+    """Return clean canonical host domain for favicon/logo fallback, excluding third-party ATS hosts."""
+    for raw in (website_url, careers_url):
+        if not raw or not raw.strip():
+            continue
+        cleaned = raw.strip()
+        if not cleaned.startswith(("http://", "https://")):
+            cleaned = f"https://{cleaned}"
+        host = urlparse(cleaned).netloc.lower().split(":", 1)[0].removeprefix("www.")
+        if not host or "." not in host:
+            continue
+        if any(host == ats or host.endswith(f".{ats}") for ats in _ATS_HOSTS_FOR_DOMAIN):
+            continue
+        return host
+    return None
 
 
 def _build_where_clause(
@@ -374,6 +412,8 @@ def _build_where_clause(
     models: Sequence[str] = (),
     min_en: float | None = None,
     active_only: bool = False,
+    source: str | None = None,
+    org_nrs: Sequence[str] = (),
     verticals: Sequence[str] = (),
     seniorities: Sequence[str] = (),
     trust_badges: Sequence[str] = (),
@@ -405,6 +445,19 @@ def _build_where_clause(
 
     if active_only:
         clauses.append("c.active_vgr_roles_count > 0")
+
+    if source in ("platsbanken", "curated_flagship"):
+        clauses.append("c.discovery_source = ?")
+        params.append(source)
+
+    if org_nrs:
+        clean_orgs = [o.strip() for o in org_nrs if o and o.strip()]
+        if clean_orgs:
+            placeholders = ",".join("?" for _ in clean_orgs)
+            clauses.append(f"c.org_nr IN ({placeholders})")
+            params.extend(clean_orgs)
+        else:
+            clauses.append("1 = 0")
 
     if verticals:
         placeholders = ",".join("?" for _ in verticals)
@@ -467,12 +520,41 @@ def _load_company_facets_map(
     return verts, sens
 
 
+def _load_top_municipalities_map(
+    conn: sqlite3.Connection,
+    org_nrs: Sequence[str],
+    limit_per_company: int = 2,
+) -> dict[str, list[str]]:
+    if not org_nrs:
+        return {}
+    placeholders = ",".join("?" for _ in org_nrs)
+    result: dict[str, list[str]] = {o: [] for o in org_nrs}
+    rows = conn.execute(
+        f"""
+        SELECT org_nr, municipality_name, COUNT(*) AS cnt
+        FROM job_postings
+        WHERE org_nr IN ({placeholders}) AND municipality_name IS NOT NULL AND trim(municipality_name) != ''
+        GROUP BY org_nr, municipality_name
+        ORDER BY org_nr ASC, cnt DESC, municipality_name ASC
+        """,
+        list(org_nrs),
+    ).fetchall()
+    for r in rows:
+        lst = result[r["org_nr"]]
+        if len(lst) < limit_per_company:
+            lst.append(r["municipality_name"])
+    return result
+
+
 def _row_to_card_item(
     row: sqlite3.Row,
     verticals: list[str],
     seniorities: list[str],
+    top_municipalities: list[str] | None = None,
 ) -> dict[str, Any]:
     sampled = int(row["sampled_ads_count"])
+    website_url = row["website_url"]
+    careers_url = row["careers_url"]
     return {
         "org_nr": row["org_nr"],
         "legal_name": row["legal_name"],
@@ -483,8 +565,11 @@ def _row_to_card_item(
         "summary_en": row["summary_en"],
         "hq_municipality": row["hq_municipality"],
         "has_gothenburg_office": bool(row["has_gothenburg_office"]),
-        "website_url": row["website_url"],
-        "careers_url": row["careers_url"],
+        "website_url": website_url,
+        "careers_url": careers_url,
+        "logo_url": row["logo_url"],
+        "website_domain": _extract_website_domain(website_url, careers_url),
+        "top_municipalities": top_municipalities or [],
         "trust_badges": _extract_trust_badges(row),
         "verticals": verticals,
         "seniority_profiles": seniorities,
@@ -508,6 +593,8 @@ def query_companies(
     models: Sequence[str] = (),
     min_en: float | None = None,
     active_only: bool = False,
+    source: str | None = None,
+    org_nrs: Sequence[str] = (),
     verticals: Sequence[str] = (),
     seniorities: Sequence[str] = (),
     trust_badges: Sequence[str] = (),
@@ -525,6 +612,8 @@ def query_companies(
         models=models,
         min_en=min_en,
         active_only=active_only,
+        source=source,
+        org_nrs=org_nrs,
         verticals=verticals,
         seniorities=seniorities,
         trust_badges=trust_badges,
@@ -564,17 +653,23 @@ def query_companies(
         [*params, page_size, offset],
     ).fetchall()
 
-    org_nrs = [r["org_nr"] for r in rows]
-    verts_map, sens_map = _load_company_facets_map(conn, org_nrs)
+    org_nrs_page = [r["org_nr"] for r in rows]
+    verts_map, sens_map = _load_company_facets_map(conn, org_nrs_page)
+    munis_map = _load_top_municipalities_map(conn, org_nrs_page, limit_per_company=2)
     items = [
-        _row_to_card_item(r, verts_map.get(r["org_nr"], []), sens_map.get(r["org_nr"], []))
+        _row_to_card_item(
+            r,
+            verts_map.get(r["org_nr"], []),
+            sens_map.get(r["org_nr"], []),
+            munis_map.get(r["org_nr"], []),
+        )
         for r in rows
     ]
 
     # Disjunctive (exclude-own-facet) counters
     # 1. Models facet (exclude `models`)
     w_m, p_m = _build_where_clause(
-        q=q, models=(), min_en=min_en, active_only=active_only,
+        q=q, models=(), min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
         verticals=verticals, seniorities=seniorities, trust_badges=trust_badges,
     )
     m_counts = {
@@ -587,7 +682,7 @@ def query_companies(
 
     # 2. Verticals facet (exclude `verticals`)
     w_v, p_v = _build_where_clause(
-        q=q, models=models, min_en=min_en, active_only=active_only,
+        q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
         verticals=(), seniorities=seniorities, trust_badges=trust_badges,
     )
     v_counts = {
@@ -606,7 +701,7 @@ def query_companies(
 
     # 3. Seniorities facet (exclude `seniorities`)
     w_s, p_s = _build_where_clause(
-        q=q, models=models, min_en=min_en, active_only=active_only,
+        q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
         verticals=verticals, seniorities=(), trust_badges=trust_badges,
     )
     s_counts = {
@@ -625,7 +720,7 @@ def query_companies(
 
     # 4. Trust badges facet (exclude `trust_badges`)
     w_t, p_t = _build_where_clause(
-        q=q, models=models, min_en=min_en, active_only=active_only,
+        q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
         verticals=verticals, seniorities=seniorities, trust_badges=(),
     )
     t_row = conn.execute(
@@ -671,10 +766,47 @@ def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] 
         return None
 
     verts_map, sens_map = _load_company_facets_map(conn, [clean_org])
-    base = _row_to_card_item(row, verts_map.get(clean_org, []), sens_map.get(clean_org, []))
+    munis_map = _load_top_municipalities_map(conn, [clean_org], limit_per_company=2)
+    base = _row_to_card_item(
+        row,
+        verts_map.get(clean_org, []),
+        sens_map.get(clean_org, []),
+        munis_map.get(clean_org, []),
+    )
 
     enr = conn.execute("SELECT * FROM enrichments WHERE org_nr = ?", (clean_org,)).fetchone()
     evidence_quotes = json.loads(enr["evidence_quotes_json"]) if enr else []
+    source_urls = json.loads(enr["source_urls_json"]) if enr else []
+    has_website_evidence = any("arbetsformedlingen.se" not in u for u in source_urls)
+
+    municipality_breakdown = [
+        {"label": r["label"], "count": int(r["cnt"])}
+        for r in conn.execute(
+            """
+            SELECT municipality_name AS label, COUNT(*) AS cnt
+            FROM job_postings
+            WHERE org_nr = ? AND municipality_name IS NOT NULL AND trim(municipality_name) != ''
+            GROUP BY municipality_name
+            ORDER BY cnt DESC, label ASC
+            """,
+            (clean_org,),
+        ).fetchall()
+    ]
+
+    top_role_areas = [
+        {"label": r["label"], "count": int(r["cnt"])}
+        for r in conn.execute(
+            """
+            SELECT occupation_label AS label, COUNT(*) AS cnt
+            FROM job_postings
+            WHERE org_nr = ? AND occupation_label IS NOT NULL AND trim(occupation_label) != ''
+            GROUP BY occupation_label
+            ORDER BY cnt DESC, label ASC
+            LIMIT 5
+            """,
+            (clean_org,),
+        ).fetchall()
+    ]
 
     postings = [
         {
@@ -713,5 +845,8 @@ def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] 
         "classification_confidence": float(enr["classification_confidence"]) if enr else 0.0,
         "evidence_quotes": evidence_quotes,
         "kollektivavtal_evidence": enr["kollektivavtal_evidence"] if enr else None,
+        "has_website_evidence": has_website_evidence,
+        "municipality_breakdown": municipality_breakdown,
+        "top_role_areas": top_role_areas,
         "active_postings": postings,
     }

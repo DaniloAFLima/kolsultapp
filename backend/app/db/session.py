@@ -45,6 +45,8 @@ def init_db(db_path: Path | None = None) -> Path:
                 "ALTER TABLE companies ADD COLUMN hiring_signal_mode TEXT NOT NULL DEFAULT 'platsbanken_tracked' "
                 "CHECK (hiring_signal_mode IN ('platsbanken_tracked', 'career_site_only', 'broker_portal'));"
             )
+        if "logo_url" not in existing_cols:
+            conn.execute("ALTER TABLE companies ADD COLUMN logo_url TEXT;")
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.commit()
