@@ -1,0 +1,90 @@
+{
+  "$schema": "./appConfig.schema.json",
+  "brand": {
+    "name": "KonsultApp",
+    "tagline": "Gothenburg's Hiring-Verified Consulting & Staffing Directory",
+    "subtitle": "Compare Bemanningsföretag, Konsultbolag, and Konsultmäklare in Västra Götaland by real open roles, English-friendly hiring ratios, and verified collective agreements.",
+    "metaTitleTemplate": "{brandName} — Consulting & Staffing Firms in Gothenburg",
+    "metaDescriptionTemplate": "{brandName} maps active consulting, staffing, and broker firms in Gothenburg & Västra Götaland by real English vs. Swedish job ratios, industry verticals, and Almega trust badges.",
+    "userAgentTemplate": "{brandName}-ETL/0.1 (Gothenburg MVP; open-data research)"
+  },
+  "scope": {
+    "regionDisplayName": "Gothenburg / Västra Götaland",
+    "countryCode": "SE",
+    "county": {
+      "code": "14",
+      "name": "Västra Götalands län"
+    },
+    "primaryMunicipality": {
+      "code": "1480",
+      "name": "Göteborg"
+    },
+    "lookbackDaysDefault": 90
+  },
+  "taxonomy": {
+    "companyModels": [
+      {
+        "id": "Konsultbolag",
+        "labelSv": "Konsultbolag",
+        "labelEn": "Specialized Consultancy",
+        "shortLabel": "Konsultbolag",
+        "description": "Employs specialists for client delivery, R&D, or expert advisory assignments."
+      },
+      {
+        "id": "Bemanning",
+        "labelSv": "Bemanningsföretag",
+        "labelEn": "Staffing / Leasing",
+        "shortLabel": "Bemanning",
+        "description": "Employs talent and leases consultants to operate under client management."
+      },
+      {
+        "id": "Konsultmäklare",
+        "labelSv": "Konsultmäklare",
+        "labelEn": "Consulting Broker",
+        "shortLabel": "Mäklare",
+        "description": "Holds enterprise/public framework agreements (ramavtal) and subcontracts to firms or freelancers."
+      },
+      {
+        "id": "Hybrid",
+        "labelSv": "Hybrid (Konsult & Bemanning/Mäklare)",
+        "labelEn": "Hybrid Model",
+        "shortLabel": "Hybrid",
+        "description": "Operates meaningfully across two or more Swedish consulting/staffing models."
+      }
+    ],
+    "verticals": [
+      "Automotive/Mobility",
+      "Industrial/Manufacturing",
+      "IT/Data/AI",
+      "Energy/GreenTech",
+      "MedTech/Life Sciences",
+      "Finance",
+      "Public Sector"
+    ],
+    "seniorityProfiles": [
+      "Junior/Graduate-friendly",
+      "Mid-level",
+      "Senior/Interim"
+    ],
+    "trustBadges": [
+      {
+        "id": "almega_kompetensforetagen",
+        "label": "Almega Kompetensföretagen",
+        "shortLabel": "Authorized Bemanning",
+        "description": "Authorized staffing/recruitment member of Almega Kompetensföretagen."
+      },
+      {
+        "id": "innovationsforetagen",
+        "label": "Innovationsföretagen",
+        "shortLabel": "Innovationsföretagen",
+        "description": "Member of Almega Innovationsföretagen (architecture, engineering, tech & industrial consultancies)."
+      },
+      {
+        "id": "kollektivavtal",
+        "label": "Kollektivavtal",
+        "shortLabel": "Kollektivavtal",
+        "description": "Verified Swedish collective bargaining agreement coverage."
+      }
+    ]
+  }
+}

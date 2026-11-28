@@ -1,0 +1,77 @@
+# =============================================================================
+# KonsultApp — Repository Safety & Hygiene (.gitignore)
+# =============================================================================
+
+# Environment & Secrets (NEVER commit secrets or API keys)
+.env
+.env.*
+!.env.example
+
+# Databases & Local Storage (SQLite / WAL / SHM / Dumps)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sql.gz
+
+# Raw Local Data, Scrape Caches & Enrichment Dumps
+data/raw/
+data/cache/
+data/dumps/
+data/local/
+data/exports/
+*.jsonl
+*.jsonl.gz
+*.parquet
+
+# Python Virtual Environments, Bytecode & Tooling Caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+pip-log.txt
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node.js / Frontend Dependencies & Build Artifacts
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tsbuildinfo
+
+# Playwright / Browser Verification Artifacts
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# OS, Editor & Logs
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.swo
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

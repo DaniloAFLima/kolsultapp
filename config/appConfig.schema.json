@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AppConfig",
+  "description": "Centralized brand, geographic scope, and canonical domain taxonomy configuration. Rebranding requires editing only brand.name in config/appConfig.json.",
+  "type": "object",
+  "required": ["brand", "scope", "taxonomy"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "brand": {
+      "type": "object",
+      "required": [
+        "name",
+        "tagline",
+        "subtitle",
+        "metaTitleTemplate",
+        "metaDescriptionTemplate",
+        "userAgentTemplate"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Single source-of-truth product display name. Interpolated into {brandName} templates."
+        },
+        "tagline": { "type": "string", "minLength": 10 },
+        "subtitle": { "type": "string", "minLength": 10 },
+        "metaTitleTemplate": { "type": "string", "pattern": "\\{brandName\\}" },
+        "metaDescriptionTemplate": { "type": "string", "pattern": "\\{brandName\\}" },
+        "userAgentTemplate": { "type": "string", "pattern": "\\{brandName\\}" }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "required": [
+        "regionDisplayName",
+        "countryCode",
+        "county",
+        "primaryMunicipality",
+        "lookbackDaysDefault"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "regionDisplayName": { "type": "string" },
+        "countryCode": { "type": "string", "const": "SE" },
+        "county": {
+          "type": "object",
+          "required": ["code", "name"],
+          "properties": {
+            "code": { "type": "string" },
+            "name": { "type": "string" }
+          }
+        },
+        "primaryMunicipality": {
+          "type": "object",
+          "required": ["code", "name"],
+          "properties": {
+            "code": { "type": "string" },
+            "name": { "type": "string" }
+          }
+        },
+        "lookbackDaysDefault": { "type": "integer", "minimum": 7, "maximum": 365 }
+      }
+    },
+    "taxonomy": {
+      "type": "object",
+      "required": ["companyModels", "verticals", "seniorityProfiles", "trustBadges"],
+      "additionalProperties": false,
+      "properties": {
+        "companyModels": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "object",
+            "required": ["id", "labelSv", "labelEn", "shortLabel", "description"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": ["Konsultbolag", "Bemanning", "Konsultmäklare", "Hybrid"]
+              },
+              "labelSv": { "type": "string" },
+              "labelEn": { "type": "string" },
+              "shortLabel": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        },
+        "verticals": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "seniorityProfiles": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "trustBadges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "label", "shortLabel", "description"],
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "shortLabel": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
