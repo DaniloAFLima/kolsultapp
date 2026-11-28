@@ -19,6 +19,14 @@
       "code": "1480",
       "name": "Göteborg"
     },
+    "metroMunicipalities": [
+      { "code": "1480", "name": "Göteborg" },
+      { "code": "1481", "name": "Mölndal" },
+      { "code": "1402", "name": "Partille" },
+      { "code": "1401", "name": "Härryda" },
+      { "code": "1482", "name": "Kungälv" },
+      { "code": "1384", "name": "Kungsbacka" }
+    ],
     "lookbackDaysDefault": 90
   },
   "taxonomy": {

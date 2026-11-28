@@ -60,6 +60,18 @@
             "name": { "type": "string" }
           }
         },
+        "metroMunicipalities": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["code", "name"],
+            "properties": {
+              "code": { "type": "string" },
+              "name": { "type": "string" }
+            }
+          }
+        },
         "lookbackDaysDefault": { "type": "integer", "minimum": 7, "maximum": 365 }
       }
     },

@@ -1,0 +1,130 @@
+[
+  {
+    "org_nr": "5590150685",
+    "legal_name": "Sigma Embedded Engineering AB",
+    "display_name": "Sigma Embedded Engineering AB",
+    "org_nr_verification_source": "JobTech cached Gothenburg ads (Luhn verified)",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "platsbanken_tracked",
+    "website_url": "https://www.sigmaembedded.se",
+    "careers_url": "https://www.sigmaembedded.se/career/"
+  },
+  {
+    "org_nr": "5565260592",
+    "legal_name": "Etteplan Sweden AB",
+    "display_name": "Etteplan Sweden AB",
+    "org_nr_verification_source": "Almega Innovationsföretagen registry + JobTech 90d cache",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "platsbanken_tracked",
+    "website_url": "https://www.etteplan.com/se/",
+    "careers_url": "https://www.etteplan.com/careers/"
+  },
+  {
+    "org_nr": "5567679849",
+    "legal_name": "SWECO Sverige AB",
+    "display_name": "Sweco Sverige AB",
+    "org_nr_verification_source": "Almega Innovationsföretagen registry",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "career_site_only",
+    "website_url": "https://www.sweco.se/",
+    "careers_url": "https://www.sweco.se/karriar/"
+  },
+  {
+    "org_nr": "5565994307",
+    "legal_name": "Consid AB",
+    "display_name": "Consid AB",
+    "org_nr_verification_source": "Public SE registry (syna.se / kreditrapporten.se, Luhn verified)",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "career_site_only",
+    "website_url": "https://www.consid.com/",
+    "careers_url": "https://www.consid.com/career/"
+  },
+  {
+    "org_nr": "5565293205",
+    "legal_name": "HiQ International AB",
+    "display_name": "HiQ International AB",
+    "org_nr_verification_source": "Public SE registry (Bolagsverket / hiq.se, Luhn verified)",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "career_site_only",
+    "website_url": "https://hiq.se/",
+    "careers_url": "https://hiq.se/karriar/"
+  },
+  {
+    "org_nr": "5562410638",
+    "legal_name": "Aleido Sweden AB",
+    "display_name": "Aleido Sweden AB",
+    "org_nr_verification_source": "Almega Innovationsföretagen registry",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "career_site_only",
+    "website_url": "https://aleido.com/",
+    "careers_url": "https://aleido.com/careers/",
+    "verticals_ensure": [
+      "Industrial/Manufacturing",
+      "Automotive/Mobility",
+      "IT/Data/AI"
+    ]
+  },
+  {
+    "org_nr": "5563825933",
+    "legal_name": "Sigma Technology Development AB",
+    "display_name": "Sigma Technology Development AB",
+    "org_nr_verification_source": "Almega Innovationsföretagen registry",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "career_site_only",
+    "website_url": "https://sigmatechnology.com/",
+    "careers_url": "https://sigmatechnology.com/career/"
+  },
+  {
+    "org_nr": "5563372191",
+    "legal_name": "CGI Sverige AB",
+    "display_name": "CGI Sverige AB",
+    "org_nr_verification_source": "Public SE registry (syna.se, Luhn verified)",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "career_site_only",
+    "website_url": "https://www.cgi.com/se/sv",
+    "careers_url": "https://www.cgi.com/se/sv/karriar",
+    "verticals_ensure": [
+      "IT/Data/AI"
+    ]
+  },
+  {
+    "org_nr": "5565878708",
+    "legal_name": "Ework Group AB",
+    "display_name": "Ework Group AB",
+    "org_nr_verification_source": "Public SE registry (skatteverket.se, Luhn verified)",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "broker_portal",
+    "website_url": "https://www.eworkgroup.com/sv/",
+    "careers_url": "https://www.eworkgroup.com/sv/hitta-uppdrag"
+  },
+  {
+    "org_nr": "5590028899",
+    "legal_name": "emagine Consulting AB",
+    "display_name": "emagine Consulting AB",
+    "org_nr_verification_source": "Public SE registry (prospektly.se, Luhn verified)",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "broker_portal",
+    "website_url": "https://www.emagine.org/",
+    "careers_url": "https://www.emagine.org/consultant-hub"
+  },
+  {
+    "org_nr": "5562221068",
+    "legal_name": "A Society AB",
+    "display_name": "A Society AB",
+    "org_nr_verification_source": "Public SE registry (asocietygroup.com / closerly.io, Luhn verified)",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "broker_portal",
+    "website_url": "https://www.asocietygroup.com/sv",
+    "careers_url": "https://www.asocietygroup.com/sv/uppdrag"
+  },
+  {
+    "org_nr": "5567632228",
+    "legal_name": "Nikita AB",
+    "display_name": "Nikita AB",
+    "org_nr_verification_source": "Public SE registry (starkabolag.se / nikita.se, Luhn verified)",
+    "discovery_source": "curated_flagship",
+    "hiring_signal_mode": "broker_portal",
+    "website_url": "https://www.nikita.se/",
+    "careers_url": "https://www.nikita.se/jobs"
+  }
+]

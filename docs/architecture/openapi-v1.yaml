@@ -1,0 +1,400 @@
+openapi: 3.1.0
+info:
+  title: Gothenburg Consulting & Staffing Directory API
+  version: 1.0.0
+  description: >
+    Frozen Phase 2 -> Phase 3 REST API contract for the candidate-first directory of
+    active consulting, staffing, and broker firms in Gothenburg / Västra Götaland.
+    All brand copy and canonical taxonomy definitions are served dynamically from
+    `config/appConfig.json` via `GET /api/v1/meta`.
+servers:
+  - url: /api/v1
+    description: Version 1 API base path
+
+paths:
+  /meta:
+    get:
+      operationId: getDirectoryMeta
+      summary: Return brand copy, regional scope, canonical taxonomy, and dataset summary stats
+      responses:
+        "200":
+          description: Directory metadata and live dataset summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetaResponse"
+
+  /companies:
+    get:
+      operationId: listCompanies
+      summary: Search, filter, and sort eligible consulting/staffing/broker firms with disjunctive facet counts
+      parameters:
+        - name: q
+          in: query
+          description: Free-text search over display_name, legal_name, org_nr, summary_en, and verticals
+          schema:
+            type: string
+        - name: model
+          in: query
+          description: Repeatable canonical Swedish company model filter (OR within facet)
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/CompanyModel"
+        - name: min_en
+          in: query
+          description: Minimum English job ad ratio percentage (0..100); excludes zero-sample companies when > 0
+          schema:
+            type: number
+            minimum: 0
+            maximum: 100
+        - name: active
+          in: query
+          description: If true, return only companies with active_vgr_roles_count > 0
+          schema:
+            type: boolean
+            default: false
+        - name: vertical
+          in: query
+          description: Repeatable canonical industry vertical filter (OR within facet)
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/Vertical"
+        - name: seniority
+          in: query
+          description: Repeatable canonical seniority profile filter (OR within facet)
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/SeniorityProfile"
+        - name: trust
+          in: query
+          description: Repeatable trust badge filter (AND across selected badges)
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/TrustBadgeId"
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [active_roles_desc, english_ratio_desc, name_asc]
+            default: active_roles_desc
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+      responses:
+        "200":
+          description: Paginated company list with disjunctive (exclude-own-facet) counters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompaniesListResponse"
+
+  /companies/{org_nr}:
+    get:
+      operationId: getCompanyDetail
+      summary: Retrieve full company profile, enrichment provenance, evidence quotes, and up to 10 active postings
+      parameters:
+        - name: org_nr
+          in: path
+          required: true
+          description: Canonical 10-digit Swedish organisationsnummer (no hyphen)
+          schema:
+            type: string
+            pattern: "^[0-9]{10}$"
+      responses:
+        "200":
+          description: Detailed company profile for the slide-over detail drawer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyDetailResponse"
+        "404":
+          description: Company not found or not directory-eligible
+        "422":
+          description: Invalid org_nr format (must match ^[0-9]{10}$)
+
+components:
+  schemas:
+    CompanyModel:
+      type: string
+      enum:
+        - Konsultbolag
+        - Bemanning
+        - Konsultmäklare
+        - Hybrid
+
+    Vertical:
+      type: string
+      enum:
+        - Automotive/Mobility
+        - Industrial/Manufacturing
+        - IT/Data/AI
+        - Energy/GreenTech
+        - MedTech/Life Sciences
+        - Finance
+        - Public Sector
+
+    SeniorityProfile:
+      type: string
+      enum:
+        - Junior/Graduate-friendly
+        - Mid-level
+        - Senior/Interim
+
+    TrustBadgeId:
+      type: string
+      enum:
+        - almega_kompetensforetagen
+        - innovationsforetagen
+        - kollektivavtal
+
+    MetaResponse:
+      type: object
+      required: [brand, scope, taxonomy, datasetStats]
+      properties:
+        brand:
+          type: object
+          required: [name, tagline, subtitle, metaTitle, metaDescription]
+          properties:
+            name: { type: string }
+            tagline: { type: string }
+            subtitle: { type: string }
+            metaTitle: { type: string }
+            metaDescription: { type: string }
+        scope:
+          type: object
+          required: [regionDisplayName, countryCode, county, primaryMunicipality, lookbackDaysDefault]
+          properties:
+            regionDisplayName: { type: string }
+            countryCode: { type: string }
+            county:
+              type: object
+              required: [code, name]
+              properties:
+                code: { type: string }
+                name: { type: string }
+            primaryMunicipality:
+              type: object
+              required: [code, name]
+              properties:
+                code: { type: string }
+                name: { type: string }
+            lookbackDaysDefault: { type: integer }
+        taxonomy:
+          type: object
+          required: [companyModels, verticals, seniorityProfiles, trustBadges]
+          properties:
+            companyModels:
+              type: array
+              items:
+                type: object
+                required: [id, labelSv, labelEn, shortLabel, description]
+                properties:
+                  id: { $ref: "#/components/schemas/CompanyModel" }
+                  labelSv: { type: string }
+                  labelEn: { type: string }
+                  shortLabel: { type: string }
+                  description: { type: string }
+            verticals:
+              type: array
+              items: { $ref: "#/components/schemas/Vertical" }
+            seniorityProfiles:
+              type: array
+              items: { $ref: "#/components/schemas/SeniorityProfile" }
+            trustBadges:
+              type: array
+              items:
+                type: object
+                required: [id, label, shortLabel, description]
+                properties:
+                  id: { $ref: "#/components/schemas/TrustBadgeId" }
+                  label: { type: string }
+                  shortLabel: { type: string }
+                  description: { type: string }
+        datasetStats:
+          type: object
+          required: [totalEligibleCompanies, activelyHiringCompanies, totalActiveVgrRoles, lastUpdatedAt]
+          properties:
+            totalEligibleCompanies: { type: integer }
+            activelyHiringCompanies: { type: integer }
+            totalActiveVgrRoles: { type: integer }
+            lastUpdatedAt: { type: ["string", "null"], format: date-time }
+
+    FacetCount:
+      type: object
+      required: [value, count]
+      properties:
+        value: { type: string }
+        count: { type: integer, minimum: 0 }
+
+    CompanyCardItem:
+      type: object
+      required:
+        - org_nr
+        - legal_name
+        - display_name
+        - discovery_source
+        - hiring_signal_mode
+        - company_model
+        - summary_en
+        - hq_municipality
+        - has_gothenburg_office
+        - website_url
+        - careers_url
+        - trust_badges
+        - verticals
+        - seniority_profiles
+        - sampled_ads_count
+        - en_sample_size
+        - english_ads_count
+        - swedish_ads_count
+        - other_lang_ads_count
+        - english_ratio_pct
+        - active_vgr_roles_count
+        - active_gbg_roles_count
+        - roles_posted_90d_count
+        - hiring_trend_90d
+      properties:
+        org_nr: { type: string, pattern: "^[0-9]{10}$" }
+        legal_name: { type: string }
+        display_name: { type: string }
+        discovery_source:
+          type: string
+          enum: [platsbanken, curated_flagship]
+        hiring_signal_mode:
+          type: string
+          enum: [platsbanken_tracked, career_site_only, broker_portal]
+        company_model: { oneOf: [{ $ref: "#/components/schemas/CompanyModel" }, { type: "null" }] }
+        summary_en: { type: ["string", "null"] }
+        hq_municipality: { type: ["string", "null"] }
+        has_gothenburg_office: { type: boolean }
+        website_url: { type: ["string", "null"] }
+        careers_url: { type: ["string", "null"] }
+        trust_badges:
+          type: array
+          items: { $ref: "#/components/schemas/TrustBadgeId" }
+        verticals:
+          type: array
+          items: { $ref: "#/components/schemas/Vertical" }
+        seniority_profiles:
+          type: array
+          items: { $ref: "#/components/schemas/SeniorityProfile" }
+        sampled_ads_count: { type: integer, minimum: 0 }
+        en_sample_size: { type: integer, minimum: 0 }
+        english_ads_count: { type: integer, minimum: 0 }
+        swedish_ads_count: { type: integer, minimum: 0 }
+        other_lang_ads_count: { type: integer, minimum: 0 }
+        english_ratio_pct: { type: ["number", "null"], minimum: 0, maximum: 100 }
+        active_vgr_roles_count: { type: integer, minimum: 0 }
+        active_gbg_roles_count: { type: integer, minimum: 0 }
+        roles_posted_90d_count: { type: integer, minimum: 0 }
+        hiring_trend_90d:
+          type: string
+          enum: [surging, steady, cooling, inactive]
+
+    CompaniesListResponse:
+      type: object
+      required: [total, page, page_size, total_pages, items, facets]
+      properties:
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1 }
+        total_pages: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CompanyCardItem" }
+        facets:
+          type: object
+          required: [models, verticals, seniorities, trust_badges]
+          properties:
+            models:
+              type: array
+              items: { $ref: "#/components/schemas/FacetCount" }
+            verticals:
+              type: array
+              items: { $ref: "#/components/schemas/FacetCount" }
+            seniorities:
+              type: array
+              items: { $ref: "#/components/schemas/FacetCount" }
+            trust_badges:
+              type: array
+              items: { $ref: "#/components/schemas/FacetCount" }
+
+    EvidenceQuote:
+      type: object
+      required: [quote, source_url]
+      properties:
+        quote: { type: string }
+        source_url: { type: ["string", "null"] }
+
+    JobPostingSummary:
+      type: object
+      required:
+        - ad_id
+        - headline
+        - detected_language
+        - municipality_name
+        - occupation_label
+        - published_at
+        - source_url
+      properties:
+        ad_id: { type: string }
+        headline: { type: string }
+        detected_language: { type: string, enum: [en, sv, other] }
+        municipality_name: { type: ["string", "null"] }
+        occupation_label: { type: ["string", "null"] }
+        published_at: { type: string, format: date-time }
+        application_deadline_at: { type: ["string", "null"] }
+        application_url: { type: ["string", "null"] }
+        source_url: { type: string }
+
+    CompanyDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/CompanyCardItem"
+        - type: object
+          required:
+            - sni_primary_code
+            - sni_primary_label
+            - almega_verified_at
+            - trust_source_url
+            - model_rationale_en
+            - classification_confidence
+            - evidence_quotes
+            - kollektivavtal_evidence
+            - active_postings
+          properties:
+            sni_primary_code: { type: ["string", "null"] }
+            sni_primary_label: { type: ["string", "null"] }
+            almega_verified_at: { type: ["string", "null"] }
+            trust_source_url: { type: ["string", "null"] }
+            model_rationale_en: { type: ["string", "null"] }
+            classification_confidence: { type: number, minimum: 0, maximum: 1 }
+            evidence_quotes:
+              type: array
+              items: { $ref: "#/components/schemas/EvidenceQuote" }
+            kollektivavtal_evidence: { type: ["string", "null"] }
+            active_postings:
+              type: array
+              maxItems: 10
+              items: { $ref: "#/components/schemas/JobPostingSummary" }
