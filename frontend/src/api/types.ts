@@ -102,6 +102,7 @@ export interface CompaniesListResponse {
 export interface EvidenceQuote {
   quote: string;
   source_url: string | null;
+  language?: DetectedLanguage;
 }
 
 export interface JobPostingSummary {

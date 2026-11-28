@@ -172,6 +172,14 @@ class LabelCount(BaseModel):
     count: int = Field(..., ge=0)
 
 
+class DetailEvidenceQuote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    quote: str
+    source_url: Optional[str] = None
+    language: DetectedLanguage = "en"
+
+
 class CompanyDetailResponse(CompanyCardItem):
     model_config = ConfigDict(extra="forbid")
 
@@ -181,7 +189,7 @@ class CompanyDetailResponse(CompanyCardItem):
     trust_source_url: Optional[str] = None
     model_rationale_en: Optional[str] = None
     classification_confidence: float = Field(..., ge=0.0, le=1.0)
-    evidence_quotes: list[EvidenceQuote]
+    evidence_quotes: list[DetailEvidenceQuote]
     kollektivavtal_evidence: Optional[str] = None
     has_website_evidence: bool = False
     municipality_breakdown: list[LabelCount] = Field(default_factory=list)

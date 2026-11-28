@@ -110,6 +110,21 @@ def test_company_detail_validation_and_provenance(api_client: TestClient) -> Non
     assert len(alten["municipality_breakdown"]) > 0
     assert len(alten["top_role_areas"]) > 0
     assert alten["has_website_evidence"] is True
+    # Role areas must be translated into English (no raw Swedish Mjukvaruutvecklare)
+    role_labels = [r["label"] for r in alten["top_role_areas"]]
+    assert "Mjukvaruutvecklare" not in role_labels
+    assert any("Software" in lbl or "Engineer" in lbl or "Developer" in lbl for lbl in role_labels)
+    # Postings must place EN ads before SV ads
+    langs = [p["detected_language"] for p in alten["active_postings"]]
+    seen_sv = False
+    for lg in langs:
+        if lg == "sv":
+            seen_sv = True
+        elif lg == "en":
+            assert not seen_sv, "EN posting appeared after SV posting"
+    # Evidence quotes include deterministic language tag
+    for eq in alten["evidence_quotes"]:
+        assert eq["language"] in ("en", "sv", "other")
 
     # Invalid org_nr format -> 422
     assert api_client.get("/api/v1/companies/556420-7453").status_code == 422

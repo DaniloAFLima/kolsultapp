@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bookmark,
@@ -49,6 +49,11 @@ export function CompanyDetailDrawer({
 }: CompanyDetailDrawerProps) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const [englishOnly, setEnglishOnly] = useState(false);
+
+  useEffect(() => {
+    setEnglishOnly(false);
+  }, [orgNr]);
 
   useEffect(() => {
     if (!orgNr) return;
@@ -474,8 +479,15 @@ export function CompanyDetailDrawer({
                         >
                           <div className="flex items-start gap-2">
                             <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#475569]" aria-hidden="true" />
-                            <div className="min-w-0">
-                              <p className="italic">&ldquo;{q.quote}&rdquo;</p>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="italic">&ldquo;{q.quote}&rdquo;</p>
+                                {q.language === 'sv' && (
+                                  <span className="shrink-0 rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#475569]">
+                                    SV
+                                  </span>
+                                )}
+                              </div>
                               {q.source_url && (
                                 <a
                                   href={q.source_url}
@@ -497,73 +509,127 @@ export function CompanyDetailDrawer({
               )}
 
               {/* Recent Platsbanken Postings */}
-              <section>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
-                  Recent Platsbanken Postings ({detail.active_postings.length})
-                </h3>
-                {detail.active_postings.length === 0 ? (
-                  <p className="mt-2 text-sm text-[#475569]">
-                    No Greater Gothenburg Platsbanken postings in the 90-day window. Check the{' '}
-                    {detail.careers_url ? (
-                      <a
-                        href={detail.careers_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-[#0F766E] hover:underline"
-                      >
-                        official portal
-                      </a>
-                    ) : (
-                      'company website'
-                    )}{' '}
-                    directly.
-                  </p>
-                ) : (
-                  <ul className="mt-2.5 divide-y divide-[#E2E8F0] rounded-lg border border-[#E2E8F0]">
-                    {detail.active_postings.map((job) => (
-                      <li key={job.ad_id} className="flex items-start justify-between gap-3 p-3.5">
-                        <div className="min-w-0">
+              {(() => {
+                const hasEn = detail.active_postings.some((p) => p.detected_language === 'en');
+                const hasSv = detail.active_postings.some((p) => p.detected_language === 'sv');
+                const showEnToggle = hasEn && hasSv;
+                const displayedPostings = englishOnly
+                  ? detail.active_postings.filter((p) => p.detected_language === 'en')
+                  : detail.active_postings;
+
+                return (
+                  <section>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                        Recent Platsbanken Postings ({displayedPostings.length})
+                      </h3>
+                      {showEnToggle && (
+                        <button
+                          type="button"
+                          aria-pressed={englishOnly}
+                          data-testid="drawer-english-only-toggle"
+                          onClick={() => setEnglishOnly((prev) => !prev)}
+                          className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                            englishOnly
+                              ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
+                              : 'border-[#CBD5E1] bg-[#FFFFFF] text-[#334155] hover:bg-[#F1F5F9]'
+                          }`}
+                        >
+                          English only
+                        </button>
+                      )}
+                    </div>
+
+                    {displayedPostings.length === 0 ? (
+                      <p className="mt-2 text-sm text-[#475569]">
+                        No Greater Gothenburg Platsbanken postings in the 90-day window. Check the{' '}
+                        {detail.careers_url ? (
                           <a
-                            href={job.application_url || job.source_url}
+                            href={detail.careers_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-sm font-medium text-[#0F172A] hover:text-[#0F766E] hover:underline"
+                            className="font-medium text-[#0F766E] hover:underline"
                           >
-                            {job.headline}
+                            official portal
                           </a>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#475569]">
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${
-                                job.detected_language === 'en'
-                                  ? 'bg-[#F0FDFA] text-[#0F766E]'
-                                  : 'bg-[#F1F5F9] text-[#334155]'
-                              }`}
+                        ) : (
+                          'company website'
+                        )}{' '}
+                        directly.
+                      </p>
+                    ) : (
+                      <ul className="mt-2.5 divide-y divide-[#E2E8F0] rounded-lg border border-[#E2E8F0]">
+                        {displayedPostings.map((job) => {
+                          const translateUrl = `https://translate.google.com/translate?sl=sv&tl=en&u=${encodeURIComponent(
+                            job.source_url
+                          )}`;
+                          return (
+                            <li
+                              key={job.ad_id}
+                              className="flex items-start justify-between gap-3 p-3.5"
                             >
-                              {job.detected_language}
-                            </span>
-                            {job.municipality_name && <span>{job.municipality_name}</span>}
-                            <span className="tabular-nums">{job.published_at.slice(0, 10)}</span>
-                            {!job.is_active && (
-                              <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[11px] text-[#475569]">
-                                90d archive
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <a
-                          href={job.source_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open Platsbanken ad for ${job.headline}`}
-                          className="shrink-0 rounded p-1.5 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
-                        >
-                          <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+                              <div className="min-w-0">
+                                <a
+                                  href={job.application_url || job.source_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-sm font-medium text-[#0F172A] hover:text-[#0F766E] hover:underline"
+                                >
+                                  {job.headline}
+                                </a>
+                                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#475569]">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${
+                                      job.detected_language === 'en'
+                                        ? 'bg-[#F0FDFA] text-[#0F766E]'
+                                        : 'bg-[#F1F5F9] text-[#334155]'
+                                    }`}
+                                  >
+                                    {job.detected_language}
+                                  </span>
+                                  {job.municipality_name && <span>{job.municipality_name}</span>}
+                                  <span className="tabular-nums">
+                                    {job.published_at.slice(0, 10)}
+                                  </span>
+                                  {!job.is_active && (
+                                    <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[11px] text-[#475569]">
+                                      90d archive
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-2">
+                                {job.detected_language === 'sv' && (
+                                  <a
+                                    href={translateUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    data-testid={`translate-ad-${job.ad_id}`}
+                                    className="inline-flex items-center gap-1 rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1 text-[11px] font-medium text-[#0F766E] hover:border-[#CBD5E1] hover:bg-[#F0FDFA]"
+                                  >
+                                    <span>Read in English</span>
+                                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                                  </a>
+                                )}
+                                <a
+                                  href={job.source_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`Open Platsbanken ad for ${job.headline}`}
+                                  className="rounded p-1.5 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+                                >
+                                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                                </a>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })()}
             </>
           )}
         </div>

@@ -9,7 +9,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlparse
 
+from app.core.occupations import translate_occupation_label
 from app.core.org_nr import validate_org_nr
+from app.enrichment.language import detect_ad_language
 
 _ATS_HOSTS_FOR_DOMAIN: frozenset[str] = frozenset(
     {
@@ -775,7 +777,24 @@ def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] 
     )
 
     enr = conn.execute("SELECT * FROM enrichments WHERE org_nr = ?", (clean_org,)).fetchone()
-    evidence_quotes = json.loads(enr["evidence_quotes_json"]) if enr else []
+    raw_quotes = json.loads(enr["evidence_quotes_json"]) if enr else []
+    tagged_quotes: list[dict[str, Any]] = []
+    for q_item in raw_quotes:
+        q_text = str(q_item.get("quote") or "").strip()
+        if not q_text:
+            continue
+        q_lang, _, _ = detect_ad_language(None, q_text)
+        tagged_quotes.append(
+            {
+                "quote": q_text,
+                "source_url": q_item.get("source_url"),
+                "language": q_lang,
+            }
+        )
+    # Prefer English quotes first, preserving relative order within same language
+    tagged_quotes.sort(key=lambda item: item["language"] != "en")
+    evidence_quotes = tagged_quotes
+
     source_urls = json.loads(enr["source_urls_json"]) if enr else []
     has_website_evidence = any("arbetsformedlingen.se" not in u for u in source_urls)
 
@@ -793,19 +812,22 @@ def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] 
         ).fetchall()
     ]
 
+    role_counts_en: dict[str, int] = {}
+    for r in conn.execute(
+        """
+        SELECT occupation_label AS label, COUNT(*) AS cnt
+        FROM job_postings
+        WHERE org_nr = ? AND occupation_label IS NOT NULL AND trim(occupation_label) != ''
+        GROUP BY occupation_label
+        """,
+        (clean_org,),
+    ).fetchall():
+        en_label = translate_occupation_label(r["label"])
+        role_counts_en[en_label] = role_counts_en.get(en_label, 0) + int(r["cnt"])
+
     top_role_areas = [
-        {"label": r["label"], "count": int(r["cnt"])}
-        for r in conn.execute(
-            """
-            SELECT occupation_label AS label, COUNT(*) AS cnt
-            FROM job_postings
-            WHERE org_nr = ? AND occupation_label IS NOT NULL AND trim(occupation_label) != ''
-            GROUP BY occupation_label
-            ORDER BY cnt DESC, label ASC
-            LIMIT 5
-            """,
-            (clean_org,),
-        ).fetchall()
+        {"label": label, "count": cnt}
+        for label, cnt in sorted(role_counts_en.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
     ]
 
     postings = [
@@ -814,7 +836,11 @@ def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] 
             "headline": p["headline"],
             "detected_language": p["detected_language"],
             "municipality_name": p["municipality_name"],
-            "occupation_label": p["occupation_label"],
+            "occupation_label": (
+                translate_occupation_label(p["occupation_label"])
+                if p["occupation_label"]
+                else None
+            ),
             "published_at": p["published_at"],
             "application_deadline_at": p["application_deadline_at"],
             "application_url": p["application_url"],
@@ -828,8 +854,8 @@ def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] 
                    application_url, source_url, is_active
             FROM job_postings
             WHERE org_nr = ?
-            ORDER BY is_active DESC, published_at DESC
-            LIMIT 10
+            ORDER BY (detected_language = 'en') DESC, is_active DESC, published_at DESC
+            LIMIT 15
             """,
             (clean_org,),
         ).fetchall()
