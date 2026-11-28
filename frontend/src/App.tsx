@@ -1,0 +1,321 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ApiError,
+  fetchCompanies,
+  fetchCompanyDetail,
+  fetchMeta,
+} from './api/client';
+import type {
+  CompaniesListResponse,
+  CompanyDetailResponse,
+  MetaResponse,
+  TrustBadgeId,
+} from './api/types';
+import { ActiveFilterBar } from './components/ActiveFilterBar';
+import { ApiErrorState } from './components/ApiErrorState';
+import { CompanyCard } from './components/CompanyCard';
+import { CompanyDetailDrawer } from './components/CompanyDetailDrawer';
+import { EmptyState } from './components/EmptyState';
+import { FilterSidebar } from './components/FilterSidebar';
+import { Header } from './components/Header';
+import { MobileFilterDrawer } from './components/MobileFilterDrawer';
+import { appConfig } from './config/appConfig';
+import { useDirectoryUrlState } from './hooks/useDirectoryUrlState';
+
+const PAGE_SIZE = 24;
+
+export function App() {
+  const [meta, setMeta] = useState<MetaResponse | null>(null);
+  const [metaError, setMetaError] = useState<string | null>(null);
+
+  const [listData, setListData] = useState<CompaniesListResponse | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [isRefetching, setIsRefetching] = useState(false);
+
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [retryCounter, setRetryCounter] = useState(0);
+
+  const [detailData, setDetailData] = useState<CompanyDetailResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+
+  const brandName = meta?.brand.name ?? appConfig.brand.name;
+  const tagline = meta?.brand.tagline ?? appConfig.brand.tagline;
+  const regionDisplayName = meta?.scope.regionDisplayName ?? appConfig.scope.regionDisplayName;
+  const taxonomy = meta?.taxonomy ?? appConfig.taxonomy;
+
+  const {
+    filters,
+    searchInput,
+    activeFilterCount,
+    updateSearchInput,
+    toggleArrayFilter,
+    setMinEn,
+    setActiveOnly,
+    setSort,
+    setPage,
+    openCompanyDrawer,
+    closeCompanyDrawer,
+    clearAllFilters,
+    removeSingleFilter,
+  } = useDirectoryUrlState(brandName, listData?.total ?? null);
+
+  const trustLabels = useMemo(() => {
+    const map = new Map<TrustBadgeId, string>();
+    for (const tb of taxonomy.trustBadges) {
+      map.set(tb.id as TrustBadgeId, tb.shortLabel);
+    }
+    return map;
+  }, [taxonomy.trustBadges]);
+
+  // Fetch /api/v1/meta
+  useEffect(() => {
+    const controller = new AbortController();
+    setMetaError(null);
+    fetchMeta(controller.signal)
+      .then((res) => {
+        setMeta(res);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setMetaError(err instanceof ApiError ? err.message : 'Failed to load directory metadata.');
+      });
+    return () => controller.abort();
+  }, [retryCounter]);
+
+  // Fetch /api/v1/companies whenever URL filters change
+  useEffect(() => {
+    const controller = new AbortController();
+    let refetchTimer: number | null = null;
+    setListError(null);
+
+    if (listData === null) {
+      setIsInitialLoading(true);
+    } else {
+      refetchTimer = window.setTimeout(() => setIsRefetching(true), 120);
+    }
+
+    fetchCompanies(filters, PAGE_SIZE, controller.signal)
+      .then((res) => {
+        setListData(res);
+        setIsInitialLoading(false);
+        setIsRefetching(false);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setListError(err instanceof ApiError ? err.message : 'Failed to load companies.');
+        setIsInitialLoading(false);
+        setIsRefetching(false);
+      });
+
+    return () => {
+      controller.abort();
+      if (refetchTimer !== null) window.clearTimeout(refetchTimer);
+    };
+  }, [filters, retryCounter]);
+
+  // Fetch /api/v1/companies/{org_nr} when ?company= is set
+  useEffect(() => {
+    if (!filters.company) {
+      setDetailData(null);
+      setDetailError(null);
+      return;
+    }
+    const controller = new AbortController();
+    setDetailLoading(true);
+    setDetailError(null);
+    fetchCompanyDetail(filters.company, controller.signal)
+      .then((res) => {
+        setDetailData(res);
+        setDetailLoading(false);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setDetailError(err instanceof ApiError ? err.message : 'Failed to load company profile.');
+        setDetailLoading(false);
+      });
+    return () => controller.abort();
+  }, [filters.company, retryCounter]);
+
+  const handleSelectCompany = useCallback(
+    (orgNr: string, triggerEl: HTMLElement) => {
+      lastTriggerRef.current = triggerEl;
+      openCompanyDrawer(orgNr);
+    },
+    [openCompanyDrawer]
+  );
+
+  const handleCloseDrawer = useCallback(() => {
+    closeCompanyDrawer();
+    window.requestAnimationFrame(() => {
+      lastTriggerRef.current?.focus();
+    });
+  }, [closeCompanyDrawer]);
+
+  const handleRetryAll = useCallback(() => {
+    setRetryCounter((c) => c + 1);
+  }, []);
+
+  const totalEligible = meta?.datasetStats.totalEligibleCompanies ?? listData?.total ?? 0;
+  const activelyHiringCount = meta?.datasetStats.activelyHiringCompanies ?? 0;
+  const combinedError = metaError || listError;
+
+  const sidebarContent = (
+    <FilterSidebar
+      taxonomy={taxonomy}
+      filters={filters}
+      facets={listData?.facets ?? null}
+      activelyHiringCount={activelyHiringCount}
+      onToggleArray={toggleArrayFilter}
+      onSetMinEn={setMinEn}
+      onSetActiveOnly={setActiveOnly}
+      onClearAll={clearAllFilters}
+      activeFilterCount={activeFilterCount}
+    />
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+      {isRefetching && (
+        <div
+          className="fixed left-0 top-0 z-50 h-0.5 w-full animate-pulse bg-[#0F766E]"
+          aria-hidden="true"
+        />
+      )}
+
+      <Header
+        brandName={brandName}
+        tagline={tagline}
+        regionDisplayName={regionDisplayName}
+        searchInput={searchInput}
+        onSearchChange={updateSearchInput}
+        activeFilterCount={activeFilterCount}
+        onOpenMobileFilters={() => setMobileFiltersOpen(true)}
+      />
+
+      <main className="mx-auto max-w-[1280px] px-4 py-6 sm:px-6">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          {/* Desktop Sticky Filter Rail */}
+          <aside
+            aria-label="Directory filters"
+            className="hidden w-72 shrink-0 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] p-5 lg:sticky lg:top-4 lg:block lg:max-h-[calc(100vh-32px)] lg:overflow-y-auto"
+          >
+            {sidebarContent}
+          </aside>
+
+          {/* Main Directory Stream */}
+          <div className="min-w-0 flex-1">
+            {combinedError ? (
+              <ApiErrorState message={combinedError} onRetry={handleRetryAll} />
+            ) : isInitialLoading ? (
+              <div className="space-y-4" aria-label="Loading directory">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="min-h-[168px] animate-pulse rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] p-5"
+                  >
+                    <div className="h-5 w-1/3 rounded bg-[#F1F5F9]" />
+                    <div className="mt-3 h-4 w-5/6 rounded bg-[#F1F5F9]" />
+                    <div className="mt-2 h-4 w-2/3 rounded bg-[#F1F5F9]" />
+                    <div className="mt-6 h-6 w-1/2 rounded bg-[#F1F5F9]" />
+                  </div>
+                ))}
+              </div>
+            ) : listData ? (
+              <>
+                <ActiveFilterBar
+                  totalMatching={listData.total}
+                  totalEligible={totalEligible}
+                  regionDisplayName={regionDisplayName}
+                  filters={filters}
+                  taxonomy={taxonomy}
+                  onRemoveFilter={removeSingleFilter}
+                  onClearAll={clearAllFilters}
+                  onChangeSort={setSort}
+                  activeFilterCount={activeFilterCount}
+                />
+
+                {listData.items.length === 0 ? (
+                  <EmptyState
+                    activeFilterCount={activeFilterCount}
+                    filters={filters}
+                    onRemoveFilter={removeSingleFilter}
+                    onClearAll={clearAllFilters}
+                  />
+                ) : (
+                  <div
+                    className={`space-y-4 transition-opacity duration-150 ${
+                      isRefetching ? 'opacity-60' : 'opacity-100'
+                    }`}
+                  >
+                    {listData.items.map((company) => (
+                      <CompanyCard
+                        key={company.org_nr}
+                        company={company}
+                        trustLabels={trustLabels}
+                        onSelectCompany={handleSelectCompany}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Pagination */}
+                {listData.total_pages > 1 && (
+                  <nav
+                    aria-label="Pagination"
+                    className="mt-6 flex items-center justify-between border-t border-[#E2E8F0] pt-4"
+                  >
+                    <span className="tabular-nums text-xs text-[#475569]">
+                      Page {listData.page} of {listData.total_pages}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={listData.page <= 1}
+                        onClick={() => setPage(listData.page - 1)}
+                        className="min-h-[36px] rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] px-3.5 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={listData.page >= listData.total_pages}
+                        onClick={() => setPage(listData.page + 1)}
+                        className="min-h-[36px] rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] px-3.5 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </nav>
+                )}
+              </>
+            ) : null}
+          </div>
+        </div>
+      </main>
+
+      <MobileFilterDrawer
+        isOpen={mobileFiltersOpen}
+        totalMatching={listData?.total ?? 0}
+        onClose={() => setMobileFiltersOpen(false)}
+        onReset={clearAllFilters}
+      >
+        {sidebarContent}
+      </MobileFilterDrawer>
+
+      <CompanyDetailDrawer
+        orgNr={filters.company}
+        detail={detailData}
+        loading={detailLoading}
+        error={detailError}
+        trustLabels={trustLabels}
+        onClose={handleCloseDrawer}
+        onRetry={handleRetryAll}
+      />
+    </div>
+  );
+}
+
+export default App;

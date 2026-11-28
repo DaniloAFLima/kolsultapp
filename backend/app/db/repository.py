@@ -345,3 +345,373 @@ def get_dataset_summary(conn: sqlite3.Connection) -> dict[str, Any]:
         "total_enrichments": total_enrichments,
         "eligible_by_model": models,
     }
+
+
+def get_meta_stats(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Return live summary stats for GET /api/v1/meta."""
+    row = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS total_eligible,
+            COALESCE(SUM(CASE WHEN active_vgr_roles_count > 0 THEN 1 ELSE 0 END), 0) AS actively_hiring,
+            COALESCE(SUM(active_vgr_roles_count), 0) AS total_active_roles,
+            MAX(updated_at) AS last_updated_at
+        FROM companies
+        WHERE is_directory_eligible = 1
+        """
+    ).fetchone()
+    return {
+        "totalEligibleCompanies": int(row["total_eligible"] or 0),
+        "activelyHiringCompanies": int(row["actively_hiring"] or 0),
+        "totalActiveVgrRoles": int(row["total_active_roles"] or 0),
+        "lastUpdatedAt": row["last_updated_at"],
+    }
+
+
+def _build_where_clause(
+    *,
+    q: str | None = None,
+    models: Sequence[str] = (),
+    min_en: float | None = None,
+    active_only: bool = False,
+    verticals: Sequence[str] = (),
+    seniorities: Sequence[str] = (),
+    trust_badges: Sequence[str] = (),
+) -> tuple[str, list[Any]]:
+    clauses: list[str] = ["c.is_directory_eligible = 1"]
+    params: list[Any] = []
+
+    if q and q.strip():
+        like = f"%{q.strip().lower()}%"
+        clauses.append(
+            "("
+            "lower(c.display_name) LIKE ? OR "
+            "lower(c.legal_name) LIKE ? OR "
+            "c.org_nr LIKE ? OR "
+            "lower(COALESCE(c.summary_en, '')) LIKE ? OR "
+            "EXISTS (SELECT 1 FROM company_verticals cvq WHERE cvq.org_nr = c.org_nr AND lower(cvq.vertical) LIKE ?)"
+            ")"
+        )
+        params.extend([like, like, like, like, like])
+
+    if models:
+        placeholders = ",".join("?" for _ in models)
+        clauses.append(f"c.company_model IN ({placeholders})")
+        params.extend(models)
+
+    if min_en is not None and min_en > 0:
+        clauses.append("c.sampled_ads_count > 0 AND c.english_ratio_pct >= ?")
+        params.append(float(min_en))
+
+    if active_only:
+        clauses.append("c.active_vgr_roles_count > 0")
+
+    if verticals:
+        placeholders = ",".join("?" for _ in verticals)
+        clauses.append(
+            f"EXISTS (SELECT 1 FROM company_verticals cv WHERE cv.org_nr = c.org_nr AND cv.vertical IN ({placeholders}))"
+        )
+        params.extend(verticals)
+
+    if seniorities:
+        placeholders = ",".join("?" for _ in seniorities)
+        clauses.append(
+            f"EXISTS (SELECT 1 FROM company_seniorities cs WHERE cs.org_nr = c.org_nr AND cs.seniority IN ({placeholders}))"
+        )
+        params.extend(seniorities)
+
+    for badge in trust_badges:
+        if badge == "almega_kompetensforetagen":
+            clauses.append("c.has_almega_kompetensforetagen = 1")
+        elif badge == "innovationsforetagen":
+            clauses.append("c.has_innovationsforetagen = 1")
+        elif badge == "kollektivavtal":
+            clauses.append("c.has_kollektivavtal = 1")
+
+    return " AND ".join(clauses), params
+
+
+def _extract_trust_badges(row: sqlite3.Row) -> list[str]:
+    badges: list[str] = []
+    if row["has_almega_kompetensforetagen"]:
+        badges.append("almega_kompetensforetagen")
+    if row["has_innovationsforetagen"]:
+        badges.append("innovationsforetagen")
+    if row["has_kollektivavtal"]:
+        badges.append("kollektivavtal")
+    return badges
+
+
+def _load_company_facets_map(
+    conn: sqlite3.Connection,
+    org_nrs: Sequence[str],
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    if not org_nrs:
+        return {}, {}
+    placeholders = ",".join("?" for _ in org_nrs)
+    verts: dict[str, list[str]] = {o: [] for o in org_nrs}
+    sens: dict[str, list[str]] = {o: [] for o in org_nrs}
+
+    for r in conn.execute(
+        f"SELECT org_nr, vertical FROM company_verticals WHERE org_nr IN ({placeholders}) ORDER BY vertical",
+        list(org_nrs),
+    ).fetchall():
+        verts[r["org_nr"]].append(r["vertical"])
+
+    for r in conn.execute(
+        f"SELECT org_nr, seniority FROM company_seniorities WHERE org_nr IN ({placeholders}) ORDER BY seniority",
+        list(org_nrs),
+    ).fetchall():
+        sens[r["org_nr"]].append(r["seniority"])
+
+    return verts, sens
+
+
+def _row_to_card_item(
+    row: sqlite3.Row,
+    verticals: list[str],
+    seniorities: list[str],
+) -> dict[str, Any]:
+    sampled = int(row["sampled_ads_count"])
+    return {
+        "org_nr": row["org_nr"],
+        "legal_name": row["legal_name"],
+        "display_name": row["display_name"],
+        "discovery_source": row["discovery_source"],
+        "hiring_signal_mode": row["hiring_signal_mode"],
+        "company_model": row["company_model"],
+        "summary_en": row["summary_en"],
+        "hq_municipality": row["hq_municipality"],
+        "has_gothenburg_office": bool(row["has_gothenburg_office"]),
+        "website_url": row["website_url"],
+        "careers_url": row["careers_url"],
+        "trust_badges": _extract_trust_badges(row),
+        "verticals": verticals,
+        "seniority_profiles": seniorities,
+        "sampled_ads_count": sampled,
+        "en_sample_size": sampled,
+        "english_ads_count": int(row["english_ads_count"]),
+        "swedish_ads_count": int(row["swedish_ads_count"]),
+        "other_lang_ads_count": int(row["other_lang_ads_count"]),
+        "english_ratio_pct": row["english_ratio_pct"],
+        "active_vgr_roles_count": int(row["active_vgr_roles_count"]),
+        "active_gbg_roles_count": int(row["active_gbg_roles_count"]),
+        "roles_posted_90d_count": int(row["roles_posted_90d_count"]),
+        "hiring_trend_90d": row["hiring_trend_90d"],
+    }
+
+
+def query_companies(
+    conn: sqlite3.Connection,
+    *,
+    q: str | None = None,
+    models: Sequence[str] = (),
+    min_en: float | None = None,
+    active_only: bool = False,
+    verticals: Sequence[str] = (),
+    seniorities: Sequence[str] = (),
+    trust_badges: Sequence[str] = (),
+    sort: str = "active_roles_desc",
+    page: int = 1,
+    page_size: int = 24,
+    canonical_models: Sequence[str] = (),
+    canonical_verticals: Sequence[str] = (),
+    canonical_seniorities: Sequence[str] = (),
+    canonical_trust_badges: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Query eligible companies with pagination, sorting, and disjunctive facet counts."""
+    where_sql, params = _build_where_clause(
+        q=q,
+        models=models,
+        min_en=min_en,
+        active_only=active_only,
+        verticals=verticals,
+        seniorities=seniorities,
+        trust_badges=trust_badges,
+    )
+
+    total = int(
+        conn.execute(f"SELECT COUNT(*) FROM companies c WHERE {where_sql}", params).fetchone()[0]
+    )
+    total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+
+    if sort in ("english_ratio_desc", "english_desc"):
+        order_sql = (
+            "(c.english_ratio_pct IS NULL) ASC, "
+            "c.english_ratio_pct DESC, "
+            "c.sampled_ads_count DESC, "
+            "lower(c.display_name) ASC"
+        )
+    elif sort == "name_asc":
+        order_sql = "lower(c.display_name) ASC"
+    else:
+        order_sql = (
+            "c.active_vgr_roles_count DESC, "
+            "c.roles_posted_90d_count DESC, "
+            "(c.hiring_signal_mode = 'broker_portal') DESC, "
+            "lower(c.display_name) ASC"
+        )
+
+    offset = (page - 1) * page_size
+    rows = conn.execute(
+        f"""
+        SELECT c.*
+        FROM companies c
+        WHERE {where_sql}
+        ORDER BY {order_sql}
+        LIMIT ? OFFSET ?
+        """,
+        [*params, page_size, offset],
+    ).fetchall()
+
+    org_nrs = [r["org_nr"] for r in rows]
+    verts_map, sens_map = _load_company_facets_map(conn, org_nrs)
+    items = [
+        _row_to_card_item(r, verts_map.get(r["org_nr"], []), sens_map.get(r["org_nr"], []))
+        for r in rows
+    ]
+
+    # Disjunctive (exclude-own-facet) counters
+    # 1. Models facet (exclude `models`)
+    w_m, p_m = _build_where_clause(
+        q=q, models=(), min_en=min_en, active_only=active_only,
+        verticals=verticals, seniorities=seniorities, trust_badges=trust_badges,
+    )
+    m_counts = {
+        r["company_model"]: int(r["cnt"])
+        for r in conn.execute(
+            f"SELECT c.company_model, COUNT(*) AS cnt FROM companies c WHERE {w_m} AND c.company_model IS NOT NULL GROUP BY c.company_model",
+            p_m,
+        ).fetchall()
+    }
+
+    # 2. Verticals facet (exclude `verticals`)
+    w_v, p_v = _build_where_clause(
+        q=q, models=models, min_en=min_en, active_only=active_only,
+        verticals=(), seniorities=seniorities, trust_badges=trust_badges,
+    )
+    v_counts = {
+        r["vertical"]: int(r["cnt"])
+        for r in conn.execute(
+            f"""
+            SELECT cv.vertical, COUNT(DISTINCT c.org_nr) AS cnt
+            FROM companies c
+            JOIN company_verticals cv ON cv.org_nr = c.org_nr
+            WHERE {w_v}
+            GROUP BY cv.vertical
+            """,
+            p_v,
+        ).fetchall()
+    }
+
+    # 3. Seniorities facet (exclude `seniorities`)
+    w_s, p_s = _build_where_clause(
+        q=q, models=models, min_en=min_en, active_only=active_only,
+        verticals=verticals, seniorities=(), trust_badges=trust_badges,
+    )
+    s_counts = {
+        r["seniority"]: int(r["cnt"])
+        for r in conn.execute(
+            f"""
+            SELECT cs.seniority, COUNT(DISTINCT c.org_nr) AS cnt
+            FROM companies c
+            JOIN company_seniorities cs ON cs.org_nr = c.org_nr
+            WHERE {w_s}
+            GROUP BY cs.seniority
+            """,
+            p_s,
+        ).fetchall()
+    }
+
+    # 4. Trust badges facet (exclude `trust_badges`)
+    w_t, p_t = _build_where_clause(
+        q=q, models=models, min_en=min_en, active_only=active_only,
+        verticals=verticals, seniorities=seniorities, trust_badges=(),
+    )
+    t_row = conn.execute(
+        f"""
+        SELECT
+            COALESCE(SUM(CASE WHEN c.has_almega_kompetensforetagen = 1 THEN 1 ELSE 0 END), 0) AS kf,
+            COALESCE(SUM(CASE WHEN c.has_innovationsforetagen = 1 THEN 1 ELSE 0 END), 0) AS inf,
+            COALESCE(SUM(CASE WHEN c.has_kollektivavtal = 1 THEN 1 ELSE 0 END), 0) AS koll
+        FROM companies c
+        WHERE {w_t}
+        """,
+        p_t,
+    ).fetchone()
+    t_counts = {
+        "almega_kompetensforetagen": int(t_row["kf"] or 0),
+        "innovationsforetagen": int(t_row["inf"] or 0),
+        "kollektivavtal": int(t_row["koll"] or 0),
+    }
+
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "items": items,
+        "facets": {
+            "models": [{"value": m, "count": m_counts.get(m, 0)} for m in canonical_models],
+            "verticals": [{"value": v, "count": v_counts.get(v, 0)} for v in canonical_verticals],
+            "seniorities": [{"value": s, "count": s_counts.get(s, 0)} for s in canonical_seniorities],
+            "trust_badges": [{"value": t, "count": t_counts.get(t, 0)} for t in canonical_trust_badges],
+        },
+    }
+
+
+def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] | None:
+    """Return full company profile, provenance, evidence quotes, and up to 10 recent postings."""
+    clean_org = validate_org_nr(org_nr)
+    row = conn.execute(
+        "SELECT * FROM companies WHERE org_nr = ? AND is_directory_eligible = 1",
+        (clean_org,),
+    ).fetchone()
+    if row is None:
+        return None
+
+    verts_map, sens_map = _load_company_facets_map(conn, [clean_org])
+    base = _row_to_card_item(row, verts_map.get(clean_org, []), sens_map.get(clean_org, []))
+
+    enr = conn.execute("SELECT * FROM enrichments WHERE org_nr = ?", (clean_org,)).fetchone()
+    evidence_quotes = json.loads(enr["evidence_quotes_json"]) if enr else []
+
+    postings = [
+        {
+            "ad_id": p["ad_id"],
+            "headline": p["headline"],
+            "detected_language": p["detected_language"],
+            "municipality_name": p["municipality_name"],
+            "occupation_label": p["occupation_label"],
+            "published_at": p["published_at"],
+            "application_deadline_at": p["application_deadline_at"],
+            "application_url": p["application_url"],
+            "source_url": p["source_url"],
+            "is_active": bool(p["is_active"]),
+        }
+        for p in conn.execute(
+            """
+            SELECT ad_id, headline, detected_language, municipality_name,
+                   occupation_label, published_at, application_deadline_at,
+                   application_url, source_url, is_active
+            FROM job_postings
+            WHERE org_nr = ?
+            ORDER BY is_active DESC, published_at DESC
+            LIMIT 10
+            """,
+            (clean_org,),
+        ).fetchall()
+    ]
+
+    return {
+        **base,
+        "sni_primary_code": row["sni_primary_code"],
+        "sni_primary_label": row["sni_primary_label"],
+        "almega_verified_at": row["almega_verified_at"],
+        "trust_source_url": row["trust_source_url"],
+        "model_rationale_en": enr["model_rationale_en"] if enr else None,
+        "classification_confidence": float(enr["classification_confidence"]) if enr else 0.0,
+        "evidence_quotes": evidence_quotes,
+        "kollektivavtal_evidence": enr["kollektivavtal_evidence"] if enr else None,
+        "active_postings": postings,
+    }
