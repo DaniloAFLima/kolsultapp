@@ -1,6 +1,8 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+set "ROOT_DIR=%~dp0"
+if "%ROOT_DIR:~-1%"=="\" set "ROOT_DIR=%ROOT_DIR:~0,-1%"
+cd /d "%ROOT_DIR%"
 
 if not exist ".venv\Scripts\uvicorn.exe" (
     echo [ERROR] Missing virtual environment at .venv\Scripts\uvicorn.exe
@@ -17,10 +19,10 @@ if not exist "frontend\node_modules" (
 )
 
 echo Starting backend on http://127.0.0.1:8000 ...
-start "KonsultApp Backend (FastAPI :8000)" /D "%~dp0" cmd /k "cd /d "%~dp0" && .\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --host 127.0.0.1 --port 8000"
+start "KonsultApp Backend (FastAPI :8000)" /D "%ROOT_DIR%" cmd /k "cd /d "%ROOT_DIR%" && .\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --host 127.0.0.1 --port 8000"
 
 echo Starting frontend on http://localhost:5173 ...
-start "KonsultApp Frontend (Vite :5173)" /D "%~dp0frontend" cmd /k "cd /d "%~dp0frontend" && npm.cmd run dev"
+start "KonsultApp Frontend (Vite :5173)" /D "%ROOT_DIR%\frontend" cmd /k "cd /d "%ROOT_DIR%\frontend" && npm.cmd run dev"
 
 echo Waiting 3 seconds before opening http://localhost:5173 ...
 timeout /t 3 /nobreak >nul

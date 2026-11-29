@@ -1,4 +1,4 @@
-import rawConfig from '@config/appConfig.json';
+import rawConfig from '../../../config/appConfig.json';
 
 export interface AreaConfig {
   code: string;

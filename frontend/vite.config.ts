@@ -46,7 +46,7 @@ export default defineConfig({
   server: {
     port: 5173,
     fs: {
-      allow: [REPO_ROOT],
+      allow: [REPO_ROOT, '..'],
     },
     proxy: {
       '/api': {
