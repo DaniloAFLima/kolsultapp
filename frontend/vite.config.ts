@@ -1,8 +1,13 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+const FRONTEND_ROOT = fileURLToPath(new URL('.', import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const CONFIG_DIR = fileURLToPath(new URL('../config', import.meta.url));
+const APP_CONFIG_PATH = fileURLToPath(new URL('../config/appConfig.json', import.meta.url));
 
 interface RawAppConfig {
   brand: {
@@ -13,8 +18,7 @@ interface RawAppConfig {
 }
 
 function loadAppConfigFromRoot(): RawAppConfig {
-  const cfgPath = path.resolve(__dirname, '../config/appConfig.json');
-  return JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as RawAppConfig;
+  return JSON.parse(fs.readFileSync(APP_CONFIG_PATH, 'utf-8')) as RawAppConfig;
 }
 
 function injectAppConfigMeta(): Plugin {
@@ -32,16 +36,17 @@ function injectAppConfigMeta(): Plugin {
 }
 
 export default defineConfig({
+  root: FRONTEND_ROOT,
   plugins: [react(), tailwindcss(), injectAppConfigMeta()],
   resolve: {
     alias: {
-      '@config': path.resolve(__dirname, '../config'),
+      '@config': CONFIG_DIR,
     },
   },
   server: {
     port: 5173,
     fs: {
-      allow: ['..'],
+      allow: [REPO_ROOT],
     },
     proxy: {
       '/api': {
