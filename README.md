@@ -1,84 +1,107 @@
-# Swedish Tech & Engineering Consultancy & Broker Radar
+# KonsultApp
 
-A candidate-first web directory of active consulting, staffing, and consulting broker firms across Sweden's 4 main tech & engineering hubs — **Greater Gothenburg** (default), **Stockholm**, **Malmö & Skåne**, and **Linköping & Östergötland** (plus an **All 4 Hubs** aggregate view) — built for local and international tech, engineering, data, and operations professionals navigating the Swedish job market.
+**A hiring-verified consulting & staffing radar covering Sweden's 4 main tech & engineering hubs: Greater Gothenburg, Stockholm, Malmö & Skåne, and Linköping & Östergötland.**
 
-> Brand copy and canonical taxonomy enums live in [`config/appConfig.json`](./config/appConfig.json), and multi-hub geographic scopes live in [`config/regions.json`](./config/regions.json), enabling single-line rebranding across backend metadata, page titles, headers, and modals.
+Built for tech, data, engineering, and operations professionals—especially international and English-speaking candidates—navigating the Swedish consulting market. Rather than acting as a generic job board, KonsultApp answers three practical questions at a glance:
 
----
+1. **Who is actually hiring right now?** Companies are ranked and filtered by live and 90-day historical Platsbanken job-ad volume, alongside curated flagship consultancies and brokers that recruit primarily via direct career portals.
+2. **Which Swedish market model does each firm operate?** Every firm is classified into **`Konsultbolag`** (specialized consultancy), **`Bemanningsföretag`** (staffing / client-supervised leasing), **`Konsultmäklare`** (framework broker / subcontractor hub), or **`Hybrid`**, backed by source-grounded rationale and quotes.
+3. **Can you apply in English?** Deterministic `EN` vs. `SV` language detection computes each employer's real 90-day English-language hiring ratio, translates Swedish role areas into English, and surfaces English postings first—with 1-click Google Translate links on Swedish ads.
 
-## Core Capabilities
-
-- **Canonical Organization Keying (Zero Cross-Hub Duplicates):** Every firm (**`197`** deduplicated verified companies across **All 4 Hubs** — `91` in Greater Gothenburg, `85` in Stockholm, `77` in Malmö & Skåne, `83` in Linköping & Östergötland) is normalized and keyed by its 10-digit Luhn-validated Swedish `organisationsnummer` (`org_nr`), formatted as `XXXXXX-XXXX` only at display time.
-- **Swedish Market Model Taxonomy:** Distinguishes `Konsultbolag` (consultancies), `Bemanning` (staffing/leasing), `Konsultmäklare` (consulting brokers), and `Hybrid` firms with grounded rationale and verbatim evidence quotes.
-- **Hub-Scoped Live + 90-Day Platsbanken Hiring Signal & English Ratio:** Combines active and 90-day historical ads from JobTech Dev (**`3,276`** live roles and **`27`** firms with `>=50%` English-language postings across all 4 hubs; `820` live roles in Greater Gothenburg), deterministic `EN`/`SV` detection, English-translated role areas, `EN`-first posting lists with an **English only** toggle, and 1-click Google Translate links for Swedish postings.
-- **Honest Radar Coverage for Flagships:** Separates direct Platsbanken-tracked firms from curated Greater Gothenburg consultancies and brokers (`Career site` / `Broker portal` badges) seeded in [`data/seeds/curated_flagships.json`](./data/seeds/curated_flagships.json) instead of reporting misleading `0 live` counts.
-- **Registry Trust Verification:** Matches canonical 10-digit `org_nr` identifiers against Almega (`Kompetensföretagen Authorized`, `Innovationsföretagen`) records and extracted *kollektivavtal* evidence.
-- **GDPR-Conscious & Account-Free:** Zero user accounts, zero login flows, and zero stored personal recruiter contacts — provides 1-click Allabolag and hub-aware LinkedIn / LinkedIn Recruiter search shortcuts alongside a local-only browser Shortlist (`localStorage`) with CSV export.
+> Brand strings, taxonomy definitions, and multi-hub scopes live in [`config/appConfig.json`](./config/appConfig.json) and [`config/regions.json`](./config/regions.json), enabling single-line rebranding across backend metadata, page titles, headers, and modals.
 
 ---
 
-## Tech Stack
+## Key Features
 
-- **Backend & ETL:** Python 3.12+, FastAPI, Uvicorn, Pydantic v2, SQLite (WAL mode), JobTech Dev API, cached Gemini enrichment
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, Lucide icons
-- **Testing & QA:** Pytest (`tests/unit/`, `tests/audit/`, `tests/api/`), Playwright (`e2e/`)
-
----
-
-## Verified QA & Performance Metrics
-
-Measured against live local SQLite + FastAPI + Vite (see [`docs/qa/phase-4-qa-audit-report.md`](./docs/qa/phase-4-qa-audit-report.md)):
-
-- **Automated Test Suite (`pytest`):** `21 / 21` tests passing (unit invariants, multi-hub SQLite deduplication & `?region=` API contract tests, SQLite integrity audits, brand centralization, repo hygiene).
-- **API Latency (30 live TestClient requests):** `8.86 ms` p50 · `11.95 ms` p95 (`<12 ms p95`) · `16.38 ms` max.
-- **Stratified `EN`/`SV` Language Audit:** `16 / 16` (`100.0%`) agreement across distinct firms.
-- **Playwright Live Browser QA:** `19 / 19` Desktop (`1440×900`) and `4 / 4` Mobile (`390×844`) checks passing with zero app console/network errors, plus live single-line rebrand verification.
+- **Multi-Hub Coverage (`?region=` URL Sync):** Switch cleanly between **`Greater Gothenburg`** (default), **`Stockholm`**, **`Malmö & Skåne`**, **`Linköping & Östergötland`**, and **`All 4 Hubs`**. Active hub, filters, sorting, and open company drawers stay synced to the URL query string for bookmarking and browser Back/Forward navigation.
+- **Hiring-Verified Signals:** Combines active and 90-day JobTech / Platsbanken postings, English-language share (`% EN`), translated Top 90d Hiring Role Areas, and an **`English only`** drawer toggle. Curated major consultancies and brokers that rarely post on Platsbanken display honest **`Career site`** / **`Broker portal`** badges rather than misleading `0 live` counts.
+- **Zero-Duplicate National Deduplication:** Companies are strictly deduplicated by their canonical 10-digit Luhn-validated Swedish *organisationsnummer* (`org_nr`, formatted `XXXXXX-XXXX` only in the UI), while job postings, English ratios, and Market Pulse KPIs are scoped dynamically per selected hub via SQLite (`company_regions`).
+- **Registry Trust Verification:** Cross-references exact `org_nr` identifiers against cached **Almega Kompetensföretagen** and **Innovationsföretagen** registries plus extracted *kollektivavtal* evidence.
+- **GDPR-Conscious Design:** Zero user accounts, zero login flows, and zero scraping or storage of personal recruiter emails or phone numbers. Company drawers provide direct **Allabolag**, **LinkedIn Hub Search**, and **LinkedIn Recruiters** shortcuts instead.
+- **Personal Shortlist:** Save target consultancies, track application status (`To Review`, `Contacted`, `Applied`) and notes in browser `localStorage`, and export your filtered shortlist to CSV.
 
 ---
 
-## Local Quick Start (Windows)
+## Verified Coverage Snapshot
+
+Current snapshot stored in SQLite across Sweden's 4 tech & engineering hubs (`80` `Konsultbolag`, `63` `Bemanning`, `49` `Hybrid`, `5` `Konsultmäklare` — `13,934` stored 90-day postings total):
+
+| Hub (`region_id`) | Verified Firms | Actively Hiring | Live Platsbanken Roles | Firms ≥50% EN Hiring |
+|:---|---:|---:|---:|---:|
+| **Greater Gothenburg** (`gothenburg`, default) | 91 | 76 | 820 | 20 |
+| **Stockholm** (`stockholm`) | 85 | 82 | 1,422 | 5 |
+| **Malmö & Skåne** (`malmo_skane`) | 77 | 67 | 480 | 9 |
+| **Linköping & Östergötland** (`linkoping_ostergotland`) | 83 | 72 | 554 | 3 |
+| **All 4 Hubs** (`all`, deduplicated by `org_nr`) | **197** | **176** | **3,276** | **27** |
+
+---
+
+## Architecture & Tech Stack
+
+- **Backend & API:** Python, **FastAPI**, Uvicorn, Pydantic v2 (`backend/app/api/v1/`)
+- **Database:** **SQLite** (WAL mode + strict `CHECK` / foreign-key constraints) with normalized `companies`, `company_regions`, `job_postings`, `enrichments`, `company_verticals`, and `company_seniorities` tables (`backend/app/db/`)
+- **Data & Enrichment Pipeline:** **JobTech Dev Search & Historical APIs**, Almega / Innovationsföretagen registry matching, deterministic `EN`/`SV` classifier, and **Gemini** structured enrichment with SHA-256 disk/SQLite caching so national firms already enriched incur zero duplicate LLM calls (`backend/app/etl/`)
+- **Frontend:** **React 19**, **TypeScript**, **Vite**, **Tailwind CSS v4**, Lucide icons (`frontend/src/`)
+- **Testing & QA:** **Pytest** (`tests/`) + **Playwright** (`e2e/`)
+
+### Verified Quality & Performance Metrics
+- **Automated Test Suite (`pytest`):** `21 / 21` tests passing (unit invariants, multi-hub SQLite deduplication & `?region=` API contract tests, SQLite audits, brand centralization, repo hygiene).
+- **API Latency:** `< 12 ms` p95 (`8.86 ms` p50 · `11.95 ms` p95 across live TestClient queries).
+- **Language Audit & E2E QA:** `16 / 16` (`100%`) agreement on stratified `EN`/`SV` posting audit; Playwright desktop (`1440×900`, `19/19` checks) and mobile (`390×844`, `4/4` checks) verification plus single-line rebrand test documented in [`docs/qa/phase-4-qa-audit-report.md`](./docs/qa/phase-4-qa-audit-report.md).
+- **Zero Duplicate `org_nr`s:** Verified across single-hub and `All 4 Hubs` queries.
+
+---
+
+## Local Quick Start & Weekly Maintenance
 
 ### Prerequisites
-- Python virtual environment at `.venv\` with backend packages installed
-- Node dependencies installed in `frontend\node_modules\` (`npm.cmd install` inside `frontend\`)
-- Local SQLite database populated under `data\local\` (or copy `.env.example` to `.env` before running the ETL)
+- **Python 3.11+** with a virtual environment at `.venv\` and backend dependencies installed (`pip install -e backend[dev]`)
+- **Node.js 18+** with frontend packages installed (`npm.cmd install` inside `frontend\`)
+- **SQLite database** populated under `data\local\` (optional `.env` with `GEMINI_API_KEY` copied from `.env.example` when enriching newly discovered firms)
 
-### 1-Click Launch
-Double-click **`start-konsultapp.bat`** at the repository root. It opens two titled terminal windows:
-1. FastAPI backend on `http://127.0.0.1:8000`
-2. Vite dev server on `http://localhost:5173`
-
-After ~3 seconds, `http://localhost:5173` opens in your default browser. Close both terminal windows to stop the servers cleanly.
-
-### Weekly Data Refresh (Optional)
-Double-click **`refresh-data.bat`** to pull fresh live and 90-day JobTech/Platsbanken postings across all 4 Swedish hubs and recompute regional company metrics in SQLite while reusing cached LLM enrichments.
+### 1-Click Windows Launch & Weekly Refresh
+- **Start App (`start-konsultapp.bat`):** Double-click at the repository root to open the FastAPI (`127.0.0.1:8000`) and Vite (`localhost:5173`) terminal windows and open `http://localhost:5173` automatically. Close both windows to stop the servers cleanly.
+- **Weekly Data Refresh (`refresh-data.bat`):** Double-click to run `python -m app.etl.pipeline --regions all --refresh-jobtech`, pulling fresh live and 90-day ads across all 4 hubs into SQLite while reusing cached LLM enrichments.
 
 ### Manual CLI Commands
 
 ```powershell
-# Run Backend API
+# 1. Start FastAPI backend
 .\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload
 
-# Run Frontend Dev Server
+# 2. Start Vite frontend (new terminal)
 npm.cmd --prefix frontend run dev -- --host localhost --port 5173
 
-# Refresh All 4 Hubs (JobTech/Platsbanken Data)
+# 3. Preview new firms in JobTech without LLM calls (cost check)
+.\.venv\Scripts\python.exe -m app.etl.pipeline --regions all --discover-only
+
+# 4. Refresh live & 90d JobTech postings across all 4 hubs
 .\.venv\Scripts\python.exe -m app.etl.pipeline --regions all --refresh-jobtech
 
-# TypeScript Check & Production Build
+# 5. TypeScript check & production build
 npm.cmd --prefix frontend run build
 
-# Run Automated Test Suite
+# 6. Run full automated test suite
 .\.venv\Scripts\pytest.exe tests/ -v
 ```
 
----
+### Repository Layout
 
-## Repository Layout
-
-- `config/` — `appConfig.json` (brand copy & canonical taxonomy) and `regions.json` (4 Swedish hubs + `All 4 Hubs` scope)
-- `backend/app/` — FastAPI v1 routes, SQLite repository/schema, JobTech & registry ETL, enrichment & language modules
-- `frontend/src/` — Faceted directory UI, URL-synced filter state, local shortlist tracker, detail drawer
-- `data/seeds/` — Auditable curated Greater Gothenburg flagship & broker seed (`curated_flagships.json`)
-- `tests/` & `e2e/` — Unit, SQLite audit, API contract, and Playwright live browser verification suites
-- `docs/` — OpenAPI v1 spec, Phase 1 data validation, and Phase 4 QA audit report + screenshots
+```text
+├── backend/
+│   └── app/
+│       ├── api/v1/          # FastAPI routes (/meta, /companies, /companies/{org_nr}) & schemas
+│       ├── core/            # Canonical 10-digit Luhn org_nr validator, disk cache, role translations
+│       ├── db/              # schema.sql, WAL SQLite session migrations, multi-region repository
+│       ├── enrichment/      # Deterministic EN/SV detector, Gemini classifier & Pydantic schemas
+│       └── etl/             # JobTech client, eligibility filters, Almega matchers, multi-hub pipeline
+├── config/                  # appConfig.json (brand & taxonomy) + regions.json (4 Swedish hubs)
+├── data/seeds/              # Auditable curated Greater Gothenburg flagship & broker seed JSON
+├── docs/                    # OpenAPI v1 spec, JobTech validation report, Phase 4 QA report & screenshots
+├── e2e/                     # Playwright desktop/mobile browser & single-line rebrand verification
+├── frontend/                # React 19 + TypeScript + Vite + Tailwind v4 directory application
+├── tests/                   # Pytest unit, SQLite audit, Phase 4 QA, and Phase 5 multi-region suites
+├── refresh-data.bat         # Windows 1-click weekly multi-hub JobTech refresh script
+└── start-konsultapp.bat     # Windows 1-click FastAPI + Vite launcher
+```
