@@ -1,8 +1,9 @@
-"""Idempotent Phase 2 ETL Pipeline: Greater Gothenburg active + 90d historical discovery, persona filter, cached enrichment.
+"""Idempotent Multi-Hub ETL Pipeline: discovery, persona filtering, deduplication, and cached enrichment.
 
 Usage:
     python -m app.etl.pipeline --limit 90
-    python -m app.etl.pipeline --limit 90 --retry-failed-web
+    python -m app.etl.pipeline --regions all --discover-only
+    python -m app.etl.pipeline --regions gothenburg,stockholm --limit 90
 """
 
 from __future__ import annotations
@@ -16,20 +17,29 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from app.config import REPO_ROOT, get_app_config, get_runtime_settings
+from app.config import (
+    REPO_ROOT,
+    RegionConfig,
+    get_app_config,
+    get_regions_config,
+    get_runtime_settings,
+)
 from app.core.org_nr import normalize_org_nr
 from app.db.repository import (
     get_dataset_summary,
+    prune_company_regions,
     upsert_company,
+    upsert_company_region,
     upsert_enrichment,
     upsert_job_postings,
     utc_now_iso,
 )
-from app.db.session import db_session, init_db
+from app.db.session import db_session, get_connection, init_db
 from app.enrichment.classifier import CompanyEnrichmentClassifier
 from app.enrichment.language import compute_language_stats, detect_ad_language
+from app.enrichment.schemas import CompanyEnrichmentResult
 from app.etl.eligibility import HeuristicEvaluation, evaluate_employer_candidate
-from app.etl.jobtech import fetch_active_gothenburg_ads, fetch_historical_metro_ads
+from app.etl.jobtech import fetch_active_region_ads, fetch_historical_region_ads
 from app.etl.registries import RegistryMatch, load_almega_registries
 
 # Third-party ATS & generic email/job-board hosts excluded from company domain derivation
@@ -265,40 +275,159 @@ def _select_enrichment_batch(groups: list[EmployerGroup], limit: int) -> list[Em
     return selected
 
 
-def run_pipeline(
+def _parse_target_regions(regions_arg: str) -> list[RegionConfig]:
+    regions_cfg = get_regions_config()
+    region_map = regions_cfg.region_map()
+    raw = (regions_arg or regions_cfg.defaultRegionId).strip().lower()
+    if raw == "all":
+        return list(regions_cfg.regions)
+    selected: list[RegionConfig] = []
+    seen: set[str] = set()
+    for part in raw.split(","):
+        rid = part.strip()
+        if not rid:
+            continue
+        if rid not in region_map:
+            raise ValueError(
+                f"Unknown region {rid!r}. Valid options: {', '.join(region_map.keys())}, all"
+            )
+        if rid not in seen:
+            seen.add(rid)
+            selected.append(region_map[rid])
+    if not selected:
+        selected.append(regions_cfg.get_region(regions_cfg.defaultRegionId))
+    return selected
+
+
+def _load_existing_enrichment_orgs(
+    db_path: Path,
+    cache_dir: Path,
+) -> dict[str, dict[str, Any]]:
+    """Return existing SQLite `enrichments` keyed by `org_nr`, plus any disk-cached org_nrs."""
+    existing: dict[str, dict[str, Any]] = {}
+    if db_path.exists():
+        conn = get_connection(db_path)
+        try:
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "enrichments" in tables:
+                for row in conn.execute("SELECT * FROM enrichments").fetchall():
+                    existing[row["org_nr"]] = dict(row)
+        finally:
+            conn.close()
+    return existing
+
+
+def _disk_cached_enrichment_orgs(cache_dir: Path) -> set[str]:
+    enr_dir = cache_dir / "enrichment"
+    if not enr_dir.exists():
+        return set()
+    found: set[str] = set()
+    for path in enr_dir.glob("enr_*_*.json"):
+        parts = path.stem.split("_")
+        if len(parts) >= 2 and len(parts[1]) == 10 and parts[1].isdigit():
+            found.add(parts[1])
+    return found
+
+
+def _build_posting_rows_for_group(
+    group: EmployerGroup,
     *,
-    limit: int = 90,
-    refresh_jobtech: bool = False,
-    refresh_registries: bool = False,
-    refresh_web: bool = False,
-    retry_failed_web: bool = False,
-    refresh_llm: bool = False,
-    skip_web_fetch: bool = False,
-    include_historical: bool = True,
-) -> dict[str, Any]:
-    """Execute the full idempotent Phase 2 ETL pipeline and return telemetry."""
-    cfg = get_app_config()
-    rt = get_runtime_settings()
-    db_path = init_db(rt.sqlite_db_path)
+    region: RegionConfig,
+    cutoff_30d: dt.datetime,
+) -> tuple[list[dict[str, Any]], list[str], int, int]:
+    live_ids = {str(a["id"]) for a in group.live_ads if a.get("id")}
+    all_90d = group.all_ads_90d
+    posting_rows: list[dict[str, Any]] = []
+    detected_langs: list[str] = []
+    roles_30d = 0
+    roles_90d = len(all_90d)
 
-    print(f"[ETL] Brand={cfg.brand.name} | Scope={cfg.scope.regionDisplayName} | DB={db_path}", flush=True)
+    for ad in all_90d:
+        ad_id = str(ad.get("id") or "").strip()
+        if not ad_id:
+            continue
+        is_live = ad_id in live_ids
+        headline = str(ad.get("headline") or "").strip()
+        desc_text = str((ad.get("description") or {}).get("text") or "").strip()
+        lang, conf, _ = detect_ad_language(headline, desc_text)
+        detected_langs.append(lang)
 
-    # 1. Ingest Greater Gothenburg active ads + optional 90-day Historical ads + Almega registries
-    live_raw_ads = fetch_active_gothenburg_ads(app_config=cfg, settings=rt, refresh=refresh_jobtech)
+        pub_str = str(ad.get("publication_date") or utc_now_iso())
+        pub_dt = _parse_iso_dt(pub_str)
+        if pub_dt and pub_dt >= cutoff_30d:
+            roles_30d += 1
+
+        wp_addr = ad.get("workplace_address") or {}
+        muni_code = str(wp_addr.get("municipality_code") or region.primaryMunicipality.code)
+        muni_name = str(wp_addr.get("municipality") or region.primaryMunicipality.name)
+        county_code = str(wp_addr.get("region_code") or region.county.code)
+        occ_label = (ad.get("occupation") or {}).get("label")
+        app_url = (ad.get("application_details") or {}).get("url")
+        source_url = str(ad.get("webpage_url") or f"https://arbetsformedlingen.se/platsbanken/annonser/{ad_id}")
+
+        posting_rows.append(
+            {
+                "ad_id": ad_id,
+                "org_nr": group.org_nr,
+                "region_id": region.id,
+                "headline": headline or "(Untitled role)",
+                "description_snippet": desc_text[:500] if desc_text else None,
+                "detected_language": lang,
+                "language_confidence": conf,
+                "county_code": county_code,
+                "municipality_code": muni_code,
+                "municipality_name": muni_name,
+                "occupation_label": str(occ_label) if occ_label else None,
+                "number_of_vacancies": int(ad.get("number_of_vacancies") or 1),
+                "application_url": str(app_url) if app_url else None,
+                "source_url": source_url,
+                "published_at": pub_str,
+                "application_deadline_at": ad.get("application_deadline"),
+                "removed_at": None if is_live else str(ad.get("removed_date") or utc_now_iso()),
+                "is_active": is_live,
+            }
+        )
+
+    return posting_rows, detected_langs, roles_30d, roles_90d
+
+
+def _discover_region_batch(
+    region: RegionConfig,
+    *,
+    limit: int,
+    registries: dict[str, RegistryMatch],
+    curated_entries: list[dict[str, Any]],
+    app_config: Any,
+    settings: Any,
+    refresh_jobtech: bool,
+    include_historical: bool,
+) -> tuple[list[EmployerGroup], dict[str, Any]]:
+    live_raw_ads = fetch_active_region_ads(
+        region,
+        app_config=app_config,
+        settings=settings,
+        refresh=refresh_jobtech,
+    )
     hist_raw_ads: list[dict[str, Any]] = []
     if include_historical:
         try:
-            hist_raw_ads = fetch_historical_metro_ads(app_config=cfg, settings=rt, refresh=refresh_jobtech)
+            hist_raw_ads = fetch_historical_region_ads(
+                region,
+                app_config=app_config,
+                settings=settings,
+                refresh=refresh_jobtech,
+            )
         except Exception as exc:
-            print(f"[ETL] Warning: Historical API unavailable ({exc}); continuing with active pool only.", flush=True)
-    registries = load_almega_registries(app_config=cfg, settings=rt, refresh=refresh_registries)
-    print(
-        f"[ETL] Loaded {len(live_raw_ads)} live Greater Gothenburg ads, "
-        f"{len(hist_raw_ads)} 90d historical ads, and {len(registries)} Almega/IF registry org_nrs.",
-        flush=True,
-    )
+            print(
+                f"[ETL:{region.id}] Warning: Historical API unavailable ({exc}); using active pool only.",
+                flush=True,
+            )
 
-    # 2. Group live & historical ads by canonical 10-digit org_nr
     live_by_org: dict[str, list[dict[str, Any]]] = defaultdict(list)
     hist_by_org: dict[str, list[dict[str, Any]]] = defaultdict(list)
     skipped_missing_org = 0
@@ -316,8 +445,6 @@ def run_pipeline(
             hist_by_org[org_nr].append(ad)
 
     all_org_nrs = sorted(set(live_by_org.keys()) | set(hist_by_org.keys()))
-
-    # 3. Evaluate all Greater Gothenburg employers using persona-driven scoring
     groups: list[EmployerGroup] = []
     for org_nr in all_org_nrs:
         live_ads = live_by_org.get(org_nr, [])
@@ -328,10 +455,8 @@ def run_pipeline(
 
         first_emp = combined_ads[0].get("employer") or {}
         legal_name = str(first_emp.get("name") or org_nr).strip()
-        display_name = legal_name
         reg = registries.get(org_nr)
 
-        # Deduplicated 90-day ads for occupation_field & consulting/staffing signal evaluation
         seen_90d: dict[str, dict[str, Any]] = {}
         for ad in hist_ads:
             if ad.get("id"):
@@ -353,7 +478,7 @@ def run_pipeline(
             EmployerGroup(
                 org_nr=org_nr,
                 legal_name=legal_name,
-                display_name=display_name,
+                display_name=legal_name,
                 live_ads=live_ads,
                 hist_ads=hist_ads,
                 candidate_urls=candidate_urls,
@@ -365,197 +490,317 @@ def run_pipeline(
     batch = _select_enrichment_batch(groups, limit=limit)
     batch_by_org = {g.org_nr: g for g in batch}
 
-    # Merge verified curated flagship consultancies & brokers (data/seeds/curated_flagships.json)
-    if CURATED_FLAGSHIPS_PATH.exists():
-        curated_raw = json.loads(CURATED_FLAGSHIPS_PATH.read_text(encoding="utf-8"))
-        for entry in curated_raw:
-            c_org = normalize_org_nr(entry.get("org_nr"), require_legal_entity=True)
-            if not c_org:
-                continue
-            c_web = entry.get("website_url")
-            c_careers = entry.get("careers_url")
-            c_mode = str(entry.get("hiring_signal_mode") or "career_site_only")
-            c_verts = tuple(entry.get("verticals_ensure") or ())
-            if c_org in batch_by_org:
-                existing = batch_by_org[c_org]
-                existing.discovery_source = "curated_flagship"
-                existing.hiring_signal_mode = c_mode
-                existing.curated_careers_url = c_careers
-                existing.curated_verticals_ensure = c_verts
-                if c_web and c_web not in existing.candidate_urls:
-                    existing.candidate_urls.insert(0, c_web)
-                continue
+    for entry in curated_entries:
+        c_org = normalize_org_nr(entry.get("org_nr"), require_legal_entity=True)
+        if not c_org:
+            continue
+        c_web = entry.get("website_url")
+        c_careers = entry.get("careers_url")
+        c_mode = str(entry.get("hiring_signal_mode") or "career_site_only")
+        c_verts = tuple(entry.get("verticals_ensure") or ())
+        live_ads = live_by_org.get(c_org, [])
+        hist_ads = hist_by_org.get(c_org, [])
 
-            live_ads = live_by_org.get(c_org, [])
-            hist_ads = hist_by_org.get(c_org, [])
-            reg = registries.get(c_org)
-            cand_urls = [u for u in (c_web, c_careers) if u]
-            for derived in _derive_candidate_urls(live_ads + hist_ads, reg):
-                if derived not in cand_urls:
-                    cand_urls.append(derived)
-            curated_group = EmployerGroup(
-                org_nr=c_org,
-                legal_name=str(entry["legal_name"]).strip(),
-                display_name=str(entry.get("display_name") or entry["legal_name"]).strip(),
-                live_ads=live_ads,
-                hist_ads=hist_ads,
-                candidate_urls=cand_urls,
-                registry=reg,
-                heuristic=HeuristicEvaluation(
-                    is_candidate=True,
-                    is_recall_candidate=False,
-                    eligibility_status="eligible",
-                    exclusion_reason=None,
-                    suspected_model="Konsultmäklare" if c_mode == "broker_portal" else "Konsultbolag",
-                    persona_score=100.0,
-                    signals=["curated_flagship"],
-                ),
-                discovery_source="curated_flagship",
-                hiring_signal_mode=c_mode,
-                curated_careers_url=c_careers,
-                curated_verticals_ensure=c_verts,
-            )
-            batch.append(curated_group)
-            batch_by_org[c_org] = curated_group
+        if c_org in batch_by_org:
+            existing = batch_by_org[c_org]
+            existing.discovery_source = "curated_flagship"
+            existing.hiring_signal_mode = c_mode
+            existing.curated_careers_url = c_careers
+            existing.curated_verticals_ensure = c_verts
+            if c_web and c_web not in existing.candidate_urls:
+                existing.candidate_urls.insert(0, c_web)
+            continue
 
-    selected_org_set = {g.org_nr for g in batch}
+        # Only force-inject zero-ad curated flagships into Gothenburg (or if they have regional ads)
+        if region.id != "gothenburg" and not (live_ads or hist_ads):
+            continue
+
+        reg = registries.get(c_org)
+        cand_urls = [u for u in (c_web, c_careers) if u]
+        for derived in _derive_candidate_urls(live_ads + hist_ads, reg):
+            if derived not in cand_urls:
+                cand_urls.append(derived)
+        curated_group = EmployerGroup(
+            org_nr=c_org,
+            legal_name=str(entry["legal_name"]).strip(),
+            display_name=str(entry.get("display_name") or entry["legal_name"]).strip(),
+            live_ads=live_ads,
+            hist_ads=hist_ads,
+            candidate_urls=cand_urls,
+            registry=reg,
+            heuristic=HeuristicEvaluation(
+                is_candidate=True,
+                is_recall_candidate=False,
+                eligibility_status="eligible",
+                exclusion_reason=None,
+                suspected_model="Konsultmäklare" if c_mode == "broker_portal" else "Konsultbolag",
+                persona_score=100.0,
+                signals=["curated_flagship"],
+            ),
+            discovery_source="curated_flagship",
+            hiring_signal_mode=c_mode,
+            curated_careers_url=c_careers,
+            curated_verticals_ensure=c_verts,
+        )
+        batch.append(curated_group)
+        batch_by_org[c_org] = curated_group
+
+    stats = {
+        "region_id": region.id,
+        "display_name": region.displayName,
+        "live_ads": len(live_raw_ads),
+        "hist_ads": len(hist_raw_ads),
+        "unique_employers_with_org_nr": len(groups),
+        "selected_qualifying": len(batch),
+        "skipped_missing_org": skipped_missing_org,
+    }
     print(
-        f"[ETL] Evaluated {len(groups)} unique Greater Gothenburg employers (skipped {skipped_missing_org} live ads w/o valid org_nr). "
-        f"Selected {len(batch)} firms total (including curated flagships).",
+        f"[ETL:{region.id}] {region.displayName}: {len(live_raw_ads)} live ads, {len(hist_raw_ads)} 90d ads | "
+        f"{len(groups)} employers -> {len(batch)} qualifying firms selected.",
+        flush=True,
+    )
+    return batch, stats
+
+
+def run_pipeline(
+    *,
+    limit: int = 90,
+    regions: str = "gothenburg",
+    discover_only: bool = False,
+    refresh_jobtech: bool = False,
+    refresh_registries: bool = False,
+    refresh_web: bool = False,
+    retry_failed_web: bool = False,
+    refresh_llm: bool = False,
+    skip_web_fetch: bool = False,
+    include_historical: bool = True,
+) -> dict[str, Any]:
+    """Execute idempotent multi-hub ETL discovery, deduplication, and cached enrichment."""
+    cfg = get_app_config()
+    rt = get_runtime_settings()
+    target_regions = _parse_target_regions(regions)
+
+    print(
+        f"[ETL] Brand={cfg.brand.name} | Regions={[r.id for r in target_regions]} | "
+        f"Mode={'DISCOVER_ONLY' if discover_only else 'FULL_ETL'}",
         flush=True,
     )
 
+    registries = load_almega_registries(app_config=cfg, settings=rt, refresh=refresh_registries)
+    curated_entries: list[dict[str, Any]] = []
+    if CURATED_FLAGSHIPS_PATH.exists():
+        curated_entries = json.loads(CURATED_FLAGSHIPS_PATH.read_text(encoding="utf-8"))
+
+    # 1. Discover & persona-filter per region
+    regional_batches: dict[str, list[EmployerGroup]] = {}
+    regional_stats: dict[str, dict[str, Any]] = {}
+    for region in target_regions:
+        batch, stats = _discover_region_batch(
+            region,
+            limit=limit,
+            registries=registries,
+            curated_entries=curated_entries,
+            app_config=cfg,
+            settings=rt,
+            refresh_jobtech=refresh_jobtech,
+            include_historical=include_historical,
+        )
+        regional_batches[region.id] = batch
+        regional_stats[region.id] = stats
+
+    # 2. Global deduplication by canonical 10-digit org_nr across all processed hubs
+    merged_by_org: dict[str, EmployerGroup] = {}
+    org_regions_presence: dict[str, list[str]] = defaultdict(list)
+    for region in target_regions:
+        for g in regional_batches[region.id]:
+            org_regions_presence[g.org_nr].append(region.id)
+            if g.org_nr not in merged_by_org:
+                merged_by_org[g.org_nr] = EmployerGroup(
+                    org_nr=g.org_nr,
+                    legal_name=g.legal_name,
+                    display_name=g.display_name,
+                    live_ads=list(g.live_ads),
+                    hist_ads=list(g.hist_ads),
+                    candidate_urls=list(g.candidate_urls),
+                    registry=g.registry,
+                    heuristic=g.heuristic,
+                    discovery_source=g.discovery_source,
+                    hiring_signal_mode=g.hiring_signal_mode,
+                    curated_careers_url=g.curated_careers_url,
+                    curated_verticals_ensure=g.curated_verticals_ensure,
+                )
+            else:
+                acc = merged_by_org[g.org_nr]
+                acc.live_ads.extend(g.live_ads)
+                acc.hist_ads.extend(g.hist_ads)
+                for u in g.candidate_urls:
+                    if u not in acc.candidate_urls:
+                        acc.candidate_urls.append(u)
+                if g.discovery_source == "curated_flagship":
+                    acc.discovery_source = "curated_flagship"
+                    acc.hiring_signal_mode = g.hiring_signal_mode
+                    acc.curated_careers_url = g.curated_careers_url or acc.curated_careers_url
+                    acc.curated_verticals_ensure = tuple(
+                        dict.fromkeys([*acc.curated_verticals_ensure, *g.curated_verticals_ensure])
+                    )
+
+    existing_db_enrichments = _load_existing_enrichment_orgs(rt.sqlite_db_path, rt.data_cache_dir)
+    disk_cached_orgs = _disk_cached_enrichment_orgs(rt.data_cache_dir)
+    known_enriched_orgs = set(existing_db_enrichments.keys()) | disk_cached_orgs
+
+    new_unique_orgs = sorted(org for org in merged_by_org if org not in known_enriched_orgs)
+    reused_orgs = sorted(org for org in merged_by_org if org in known_enriched_orgs)
+
+    for rid, rstats in regional_stats.items():
+        r_orgs = {g.org_nr for g in regional_batches[rid]}
+        rstats["new_unique_orgs"] = len([o for o in r_orgs if o not in known_enriched_orgs])
+        rstats["reused_existing_orgs"] = len([o for o in r_orgs if o in known_enriched_orgs])
+
+    if discover_only:
+        sample_new = [
+            {
+                "org_nr": org,
+                "display_name": merged_by_org[org].display_name,
+                "regions": org_regions_presence[org],
+                "live_ads": len(merged_by_org[org].live_ads),
+                "ads_90d": len(merged_by_org[org].all_ads_90d),
+            }
+            for org in sorted(
+                new_unique_orgs,
+                key=lambda o: (-len(merged_by_org[o].live_ads), -len(merged_by_org[o].all_ads_90d), o),
+            )[:25]
+        ]
+        telemetry = {
+            "discover_only": True,
+            "regions_processed": [r.id for r in target_regions],
+            "regional_stats": regional_stats,
+            "total_unique_selected": len(merged_by_org),
+            "reused_existing_orgs": len(reused_orgs),
+            "new_unique_orgs_needing_llm": len(new_unique_orgs),
+            "sample_new_orgs": sample_new,
+        }
+        print(
+            f"\n[DISCOVERY COST CHECK] UniqueSelected={len(merged_by_org)} | "
+            f"ReusedCachedOrgs={len(reused_orgs)} | NewUniqueOrgsNeedingLLM={len(new_unique_orgs)}",
+            flush=True,
+        )
+        return telemetry
+
+    db_path = init_db(rt.sqlite_db_path)
     classifier = CompanyEnrichmentClassifier(app_config=cfg, settings=rt)
     now_dt = dt.datetime.now(dt.timezone.utc)
     cutoff_30d = now_dt - dt.timedelta(days=30)
-    cutoff_90d = now_dt - dt.timedelta(days=cfg.scope.lookbackDaysDefault)
 
     enriched_count = 0
     eligible_stored = 0
     excluded_by_llm = 0
+    reused_db_enrichments_count = 0
+
+    all_global_orgs = sorted(merged_by_org.keys())
 
     with db_session(db_path) as conn:
-        # Mark previously stored firms that fell out of the persona-filtered batch as out of scope
-        existing_eligible = [
-            row[0]
-            for row in conn.execute("SELECT org_nr FROM companies WHERE is_directory_eligible = 1").fetchall()
-        ]
-        for old_org in existing_eligible:
-            if old_org not in selected_org_set:
-                conn.execute(
-                    """
-                    UPDATE companies
-                    SET is_directory_eligible = 0,
-                        eligibility_status = 'excluded_out_of_scope',
-                        exclusion_reason = 'non_target_occupation_field_or_below_persona_cutoff',
-                        updated_at = ?
-                    WHERE org_nr = ?
-                    """,
-                    (utc_now_iso(), old_org),
-                )
+        # 3. Enrich & upsert deduplicated company entities
+        for idx, org_nr in enumerate(all_global_orgs, start=1):
+            g = merged_by_org[org_nr]
 
-        for idx, g in enumerate(batch, start=1):
-            live_ids = {str(a["id"]) for a in g.live_ads if a.get("id")}
-            all_90d = g.all_ads_90d
+            # Compute cross-processed-region aggregate rollup for `companies` table
+            agg_langs: list[str] = []
+            agg_live_ids: set[str] = set()
+            agg_all_90d_ids: set[str] = set()
+            agg_roles_30d = 0
+            for region in target_regions:
+                for rg in regional_batches[region.id]:
+                    if rg.org_nr == org_nr:
+                        _, langs_r, r30, _ = _build_posting_rows_for_group(
+                            rg, region=region, cutoff_30d=cutoff_30d
+                        )
+                        agg_langs.extend(langs_r)
+                        agg_roles_30d += r30
+                        agg_live_ids.update(str(a["id"]) for a in rg.live_ads if a.get("id"))
+                        agg_all_90d_ids.update(str(a["id"]) for a in rg.all_ads_90d if a.get("id"))
 
-            # Standardize deterministic EN/SV language detection on the FULL 90-day stored sample
-            # so 1 live ad never distorts en_pct ratios (zero-sample honesty preserved when 0 ads).
-            posting_rows: list[dict[str, Any]] = []
-            detected_langs: list[str] = []
-            roles_30d = 0
-            roles_90d = len(all_90d)
+            lang_stats = compute_language_stats(agg_langs)
+            live_count = len(agg_live_ids)
+            roles_90d = len(agg_all_90d_ids)
 
-            for ad in all_90d:
-                ad_id = str(ad.get("id") or "").strip()
-                if not ad_id:
-                    continue
-                is_live = ad_id in live_ids
-                headline = str(ad.get("headline") or "").strip()
-                desc_text = str((ad.get("description") or {}).get("text") or "").strip()
-                lang, conf, _ = detect_ad_language(headline, desc_text)
-                detected_langs.append(lang)
-
-                pub_str = str(ad.get("publication_date") or utc_now_iso())
-                pub_dt = _parse_iso_dt(pub_str)
-                if pub_dt and pub_dt >= cutoff_30d:
-                    roles_30d += 1
-
-                wp_addr = ad.get("workplace_address") or {}
-                muni_code = str(wp_addr.get("municipality_code") or cfg.scope.primaryMunicipality.code)
-                muni_name = str(wp_addr.get("municipality") or cfg.scope.primaryMunicipality.name)
-                county_code = str(wp_addr.get("region_code") or cfg.scope.county.code)
-                occ_label = (ad.get("occupation") or {}).get("label")
-                app_url = (ad.get("application_details") or {}).get("url")
-                source_url = str(ad.get("webpage_url") or f"https://arbetsformedlingen.se/platsbanken/annonser/{ad_id}")
-
-                posting_rows.append(
-                    {
-                        "ad_id": ad_id,
-                        "org_nr": g.org_nr,
-                        "headline": headline or "(Untitled role)",
-                        "description_snippet": desc_text[:500] if desc_text else None,
-                        "detected_language": lang,
-                        "language_confidence": conf,
-                        "county_code": county_code,
-                        "municipality_code": muni_code,
-                        "municipality_name": muni_name,
-                        "occupation_label": str(occ_label) if occ_label else None,
-                        "number_of_vacancies": int(ad.get("number_of_vacancies") or 1),
-                        "application_url": str(app_url) if app_url else None,
-                        "source_url": source_url,
-                        "published_at": pub_str,
-                        "application_deadline_at": ad.get("application_deadline"),
-                        "removed_at": None if is_live else str(ad.get("removed_date") or utc_now_iso()),
-                        "is_active": is_live,
-                    }
-                )
-
-            lang_stats = compute_language_stats(detected_langs)
-
-            # Sample up to 5 representative ads deterministically for bounded LLM input
-            sample_source = g.live_ads if g.live_ads else all_90d
-            sampled_ads_for_llm = [
-                {
-                    "headline": str(ad.get("headline") or ""),
-                    "description": str((ad.get("description") or {}).get("text") or "")[:1100],
-                    "municipality": str((ad.get("workplace_address") or {}).get("municipality") or ""),
-                    "source_url": str(
-                        ad.get("webpage_url")
-                        or f"https://arbetsformedlingen.se/platsbanken/annonser/{ad['id']}"
+            if not refresh_llm and org_nr in existing_db_enrichments:
+                existing_enr = existing_db_enrichments[org_nr]
+                reused_db_enrichments_count += 1
+                res = CompanyEnrichmentResult(
+                    is_consulting_or_staffing=bool(existing_enr["is_consulting_or_staffing"]),
+                    company_model=existing_enr["company_model"],
+                    classification_confidence=float(existing_enr["classification_confidence"]),
+                    summary_en=existing_enr["summary_en"],
+                    model_rationale_en=existing_enr["model_rationale_en"],
+                    evidence_quotes=json.loads(existing_enr["evidence_quotes_json"] or "[]"),
+                    verticals=json.loads(existing_enr["verticals_json"] or "[]"),
+                    seniority_profiles=json.loads(existing_enr["seniority_profiles_json"] or "[]"),
+                    extracted_careers_url=existing_enr["extracted_careers_url"],
+                    kollektivavtal_signal=(
+                        None
+                        if existing_enr["kollektivavtal_signal"] is None
+                        else bool(existing_enr["kollektivavtal_signal"])
                     ),
-                }
-                for ad in sorted(sample_source, key=lambda a: str(a.get("id") or ""))[:5]
-            ]
+                    kollektivavtal_evidence=existing_enr["kollektivavtal_evidence"],
+                )
+                resolved_website_url = None
+                source_urls = json.loads(existing_enr["source_urls_json"] or "[]")
+                input_sha = str(existing_enr["input_content_sha256"])
+                prompt_ver = str(existing_enr["prompt_version"])
+                schema_ver = str(existing_enr["schema_version"])
+                llm_model = existing_enr["llm_model"]
+                cache_tag = "DB_RE"
+                web_chars = 0
+            else:
+                all_90d = g.all_ads_90d
+                sample_source = g.live_ads if g.live_ads else all_90d
+                sampled_ads_for_llm = [
+                    {
+                        "headline": str(ad.get("headline") or ""),
+                        "description": str((ad.get("description") or {}).get("text") or "")[:1100],
+                        "municipality": str((ad.get("workplace_address") or {}).get("municipality") or ""),
+                        "source_url": str(
+                            ad.get("webpage_url")
+                            or f"https://arbetsformedlingen.se/platsbanken/annonser/{ad['id']}"
+                        ),
+                    }
+                    for ad in sorted(sample_source, key=lambda a: str(a.get("id") or ""))[:5]
+                ]
+                outcome = classifier.enrich_company(
+                    org_nr=g.org_nr,
+                    legal_name=g.legal_name,
+                    display_name=g.display_name,
+                    website_url=g.candidate_urls[0] if g.candidate_urls else None,
+                    candidate_website_urls=g.candidate_urls[1:],
+                    job_postings=sampled_ads_for_llm,
+                    refresh_web=refresh_web,
+                    retry_failed_web=retry_failed_web,
+                    refresh_llm=refresh_llm,
+                    skip_web_fetch=skip_web_fetch,
+                )
+                res = outcome.result
+                resolved_website_url = outcome.resolved_website_url
+                source_urls = outcome.source_urls
+                input_sha = outcome.input_content_sha256
+                prompt_ver = outcome.prompt_version
+                schema_ver = outcome.schema_version
+                llm_model = outcome.llm_model
+                cache_tag = "CACHE" if outcome.from_cache else "LIVE "
+                web_chars = outcome.website_chars
 
-            outcome = classifier.enrich_company(
-                org_nr=g.org_nr,
-                legal_name=g.legal_name,
-                display_name=g.display_name,
-                website_url=g.candidate_urls[0] if g.candidate_urls else None,
-                candidate_website_urls=g.candidate_urls[1:],
-                job_postings=sampled_ads_for_llm,
-                refresh_web=refresh_web,
-                retry_failed_web=retry_failed_web,
-                refresh_llm=refresh_llm,
-                skip_web_fetch=skip_web_fetch,
-            )
-            res = outcome.result
             enriched_count += 1
-
             has_kf = bool(g.registry and g.registry.has_almega_kompetensforetagen)
             has_if = bool(g.registry and g.registry.has_innovationsforetagen)
             has_kollektivavtal = bool(
                 (g.registry and g.registry.has_kollektivavtal)
                 or (res.kollektivavtal_signal is True)
             )
-
             is_curated = g.discovery_source == "curated_flagship"
             is_verified_consulting = bool(res.is_consulting_or_staffing) or has_kf or has_if or is_curated
             final_model = res.company_model
             if is_verified_consulting and final_model is None and (has_kf or has_if or is_curated):
                 final_model = g.heuristic.suspected_model
 
-            # Exclude Platsbanken noise firms with empty target verticals (e.g., Needo, OIO Väst, Ekonza)
             if is_verified_consulting and not is_curated and len(res.verticals) == 0:
                 is_eligible = False
                 elig_status = "excluded_out_of_scope"
@@ -572,7 +817,6 @@ def run_pipeline(
                 excl_reason = "llm_verified_non_consulting"
                 excluded_by_llm += 1
 
-            live_count = len(g.live_ads)
             final_careers_url = g.curated_careers_url or res.extracted_careers_url
             logo_url = next(
                 (
@@ -596,8 +840,8 @@ def run_pipeline(
                     "company_model": final_model,
                     "summary_en": res.summary_en,
                     "hq_municipality": g.registry.hq_municipality if g.registry else None,
-                    "has_gothenburg_office": True,
-                    "website_url": outcome.resolved_website_url,
+                    "has_gothenburg_office": "gothenburg" in org_regions_presence[org_nr],
+                    "website_url": resolved_website_url,
                     "careers_url": final_careers_url,
                     "logo_url": logo_url,
                     "has_almega_kompetensforetagen": has_kf,
@@ -612,12 +856,11 @@ def run_pipeline(
                     "english_ratio_pct": lang_stats.english_ratio_pct,
                     "active_vgr_roles_count": live_count,
                     "active_gbg_roles_count": live_count,
-                    "roles_posted_30d_count": roles_30d,
+                    "roles_posted_30d_count": agg_roles_30d,
                     "roles_posted_90d_count": roles_90d,
-                    "hiring_trend_90d": _compute_hiring_trend(live_count, roles_30d, roles_90d),
+                    "hiring_trend_90d": _compute_hiring_trend(live_count, agg_roles_30d, roles_90d),
                 },
             )
-            upsert_job_postings(conn, posting_rows)
             final_verticals = list(dict.fromkeys([*res.verticals, *g.curated_verticals_ensure]))
             upsert_enrichment(
                 conn,
@@ -633,27 +876,73 @@ def run_pipeline(
                 extracted_careers_url=res.extracted_careers_url,
                 kollektivavtal_signal=res.kollektivavtal_signal,
                 kollektivavtal_evidence=res.kollektivavtal_evidence,
-                source_urls=outcome.source_urls,
-                input_content_sha256=outcome.input_content_sha256,
-                prompt_version=outcome.prompt_version,
-                schema_version=outcome.schema_version,
-                llm_model=outcome.llm_model,
+                source_urls=source_urls,
+                input_content_sha256=input_sha,
+                prompt_version=prompt_ver,
+                schema_version=schema_ver,
+                llm_model=llm_model,
             )
 
-            cache_tag = "CACHE" if outcome.from_cache else "LIVE "
             print(
-                f"  [{idx:02d}/{len(batch):02d}] [{cache_tag}] {g.org_nr} | {g.display_name[:32]:<32} | "
-                f"model={str(final_model or 'EXCLUDED'):<14} | live={live_count:2d} (90d={roles_90d:3d}) | "
-                f"EN={lang_stats.english_ratio_pct}% | web={outcome.website_chars}",
+                f"  [{idx:03d}/{len(all_global_orgs):03d}] [{cache_tag}] {g.org_nr} | {g.display_name[:30]:<30} | "
+                f"model={str(final_model or 'EXCLUDED'):<14} | regions={','.join(org_regions_presence[org_nr])}",
                 flush=True,
             )
+
+        # 4. Sync per-region postings & `company_regions` metrics for processed regions
+        for region in target_regions:
+            kept_orgs_for_region: list[str] = []
+            for rg in regional_batches[region.id]:
+                posting_rows, r_langs, r_30d, r_90d = _build_posting_rows_for_group(
+                    rg, region=region, cutoff_30d=cutoff_30d
+                )
+                r_lang_stats = compute_language_stats(r_langs)
+                r_live_count = len(rg.live_ads)
+                upsert_job_postings(conn, posting_rows)
+                upsert_company_region(
+                    conn,
+                    {
+                        "org_nr": rg.org_nr,
+                        "region_id": region.id,
+                        "is_curated_in_region": rg.discovery_source == "curated_flagship",
+                        "sampled_ads_count": r_lang_stats.sampled_ads_count,
+                        "english_ads_count": r_lang_stats.english_ads_count,
+                        "swedish_ads_count": r_lang_stats.swedish_ads_count,
+                        "other_lang_ads_count": r_lang_stats.other_lang_ads_count,
+                        "english_ratio_pct": r_lang_stats.english_ratio_pct,
+                        "active_roles_count": r_live_count,
+                        "roles_posted_30d_count": r_30d,
+                        "roles_posted_90d_count": r_90d,
+                        "hiring_trend_90d": _compute_hiring_trend(r_live_count, r_30d, r_90d),
+                    },
+                )
+                kept_orgs_for_region.append(rg.org_nr)
+            prune_company_regions(conn, region.id, kept_orgs_for_region)
+
+        # Reconcile `is_directory_eligible`: eligible iff company has >= 1 active `company_regions` row AND isn't excluded
+        conn.execute(
+            """
+            UPDATE companies
+            SET is_directory_eligible = 0,
+                eligibility_status = 'excluded_out_of_scope',
+                exclusion_reason = 'no_active_region_presence',
+                updated_at = ?
+            WHERE is_directory_eligible = 1
+              AND NOT EXISTS (SELECT 1 FROM company_regions cr WHERE cr.org_nr = companies.org_nr)
+            """,
+            (utc_now_iso(),),
+        )
 
         summary = get_dataset_summary(conn)
 
     telemetry = {
+        "discover_only": False,
         "db_path": str(db_path),
-        "batch_size": len(batch),
+        "regions_processed": [r.id for r in target_regions],
+        "regional_stats": regional_stats,
+        "batch_size": len(all_global_orgs),
         "enriched_count": enriched_count,
+        "reused_db_enrichments": reused_db_enrichments_count,
         "eligible_stored": eligible_stored,
         "excluded_by_llm": excluded_by_llm,
         "llm_calls_made": classifier.llm_calls_made,
@@ -663,15 +952,26 @@ def run_pipeline(
     print(
         f"\n[ETL Complete] Eligible={summary['eligible_companies']} | TotalPostings={summary['total_postings']} "
         f"(Active={summary['active_postings']}) | LLMCalls={classifier.llm_calls_made} | "
-        f"CacheHits={classifier.cache_hits} | Models={summary['eligible_by_model']}",
+        f"DiskCacheHits={classifier.cache_hits} | ReusedDB={reused_db_enrichments_count} | Models={summary['eligible_by_model']}",
         flush=True,
     )
     return telemetry
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run recalibrated Phase 2 Greater Gothenburg ETL pipeline.")
-    parser.add_argument("--limit", type=int, default=90, help="Target number of qualifying firms (default: 90).")
+    parser = argparse.ArgumentParser(description="Run multi-hub Swedish Consultancy & Broker Radar ETL pipeline.")
+    parser.add_argument("--limit", type=int, default=90, help="Target number of qualifying firms per hub (default: 90).")
+    parser.add_argument(
+        "--regions",
+        type=str,
+        default="gothenburg",
+        help="Comma-separated region IDs (gothenburg,stockholm,malmo_skane,linkoping_ostergotland) or 'all' (default: gothenburg).",
+    )
+    parser.add_argument(
+        "--discover-only",
+        action="store_true",
+        help="Fetch JobTech ads and report new unique org_nr counts without calling LLM or writing SQLite.",
+    )
     parser.add_argument("--refresh-jobtech", action="store_true", help="Re-fetch live & historical JobTech ads.")
     parser.add_argument("--refresh-registries", action="store_true", help="Re-fetch Almega/IF registries.")
     parser.add_argument("--refresh-web", action="store_true", help="Re-fetch all company web pages.")
@@ -683,6 +983,8 @@ def main() -> int:
 
     run_pipeline(
         limit=args.limit,
+        regions=args.regions,
+        discover_only=args.discover_only,
         refresh_jobtech=args.refresh_jobtech,
         refresh_registries=args.refresh_registries,
         refresh_web=args.refresh_web,

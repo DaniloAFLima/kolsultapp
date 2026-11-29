@@ -18,5 +18,5 @@
       "@config/*": ["../config/*"]
     }
   },
-  "include": ["src", "../config/appConfig.json"]
+  "include": ["src", "../config/appConfig.json", "../config/regions.json"]
 }

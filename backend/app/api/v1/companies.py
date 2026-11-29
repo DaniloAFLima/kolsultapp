@@ -6,7 +6,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Path, Query
 
-from app.api.v1.schemas import CompaniesListResponse, CompanyDetailResponse, TrustBadgeId
+from app.api.v1.schemas import CompaniesListResponse, CompanyDetailResponse, RegionId, TrustBadgeId
 from app.config import load_app_config
 from app.core.org_nr import ORG_NR_RE, luhn_check
 from app.db.repository import get_company_detail, query_companies
@@ -26,6 +26,7 @@ SortOption = Literal[
 
 @router.get("/companies", response_model=CompaniesListResponse, operation_id="listCompanies")
 def list_companies(
+    region: RegionId = Query(default="gothenburg"),
     q: Optional[str] = Query(default=None, max_length=120),
     model: list[CompanyModel] = Query(default=[]),
     min_en: Optional[float] = Query(default=None, ge=0.0, le=100.0),
@@ -39,12 +40,13 @@ def list_companies(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=24, ge=1, le=100),
 ) -> CompaniesListResponse:
-    """Search, filter, and sort eligible firms with live disjunctive facet counts."""
+    """Search, filter, and sort eligible firms with live disjunctive facet counts scoped by hub."""
     cfg = load_app_config()
     conn = get_connection()
     try:
         result = query_companies(
             conn,
+            region=region,
             q=q,
             models=model,
             min_en=min_en,
@@ -75,8 +77,9 @@ def list_companies(
 )
 def get_company(
     org_nr: str = Path(..., description="Canonical 10-digit Swedish organisationsnummer"),
+    region: RegionId = Query(default="gothenburg"),
 ) -> CompanyDetailResponse:
-    """Retrieve complete company profile, provenance, evidence quotes, and recent postings."""
+    """Retrieve complete company profile, provenance, evidence quotes, and hub-scoped postings."""
     if not ORG_NR_RE.fullmatch(org_nr) or int(org_nr[2]) < 2 or not luhn_check(org_nr):
         raise HTTPException(
             status_code=422,
@@ -85,7 +88,7 @@ def get_company(
 
     conn = get_connection()
     try:
-        detail = get_company_detail(conn, org_nr)
+        detail = get_company_detail(conn, org_nr, region=region)
     finally:
         conn.close()
 

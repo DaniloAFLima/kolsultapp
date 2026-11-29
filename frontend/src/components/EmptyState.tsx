@@ -2,6 +2,7 @@ import { SearchX } from 'lucide-react';
 import type { DirectoryFiltersState } from '../api/types';
 
 interface EmptyStateProps {
+  regionDisplayName: string;
   activeFilterCount: number;
   filters: DirectoryFiltersState;
   onRemoveFilter: (type: string, value?: string) => void;
@@ -9,6 +10,7 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({
+  regionDisplayName,
   activeFilterCount,
   filters,
   onRemoveFilter,
@@ -50,7 +52,7 @@ export function EmptyState({
         <SearchX className="h-5 w-5 text-[#475569]" aria-hidden="true" />
       </div>
       <h2 className="mt-4 font-heading text-lg font-semibold text-[#0F172A]">
-        No Gothenburg firms match all {activeFilterCount} active filters
+        No {regionDisplayName} firms match all {activeFilterCount} active filters
       </h2>
       <p className="mt-1 text-sm text-[#475569]">
         Try relaxing one of your constraints or reset all filters to inspect the full radar.

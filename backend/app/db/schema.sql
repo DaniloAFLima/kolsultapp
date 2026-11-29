@@ -78,11 +78,12 @@ CREATE TABLE IF NOT EXISTS companies (
         CHECK (english_ads_count + swedish_ads_count + other_lang_ads_count = sampled_ads_count)
 );
 
--- 2. JobTech Platsbanken Postings (Scoped to County 14 / Municipality 1480)
+-- 2. JobTech Platsbanken Postings (Tagged per Swedish hub region_id)
 CREATE TABLE IF NOT EXISTS job_postings (
     ad_id                           TEXT PRIMARY KEY,
     org_nr                          TEXT NOT NULL
         REFERENCES companies(org_nr) ON DELETE CASCADE,
+    region_id                       TEXT NOT NULL DEFAULT 'gothenburg',
     headline                        TEXT NOT NULL,
     description_snippet             TEXT,
     detected_language               TEXT NOT NULL
@@ -165,6 +166,37 @@ CREATE TABLE IF NOT EXISTS company_seniorities (
         CHECK (length(org_nr) = 10 AND ltrim(org_nr, '0123456789') = '')
 );
 
+-- 5. Per-Region Company Metrics & Presence (Normalized 1:N across Swedish Hubs)
+CREATE TABLE IF NOT EXISTS company_regions (
+    org_nr                          TEXT NOT NULL
+        REFERENCES companies(org_nr) ON DELETE CASCADE,
+    region_id                       TEXT NOT NULL,
+    is_curated_in_region            BOOLEAN NOT NULL DEFAULT FALSE,
+    sampled_ads_count               INTEGER NOT NULL DEFAULT 0 CHECK (sampled_ads_count >= 0),
+    english_ads_count               INTEGER NOT NULL DEFAULT 0 CHECK (english_ads_count >= 0),
+    swedish_ads_count               INTEGER NOT NULL DEFAULT 0 CHECK (swedish_ads_count >= 0),
+    other_lang_ads_count            INTEGER NOT NULL DEFAULT 0 CHECK (other_lang_ads_count >= 0),
+    english_ratio_pct               REAL
+        CHECK (english_ratio_pct IS NULL OR (english_ratio_pct >= 0.0 AND english_ratio_pct <= 100.0)),
+    active_roles_count              INTEGER NOT NULL DEFAULT 0 CHECK (active_roles_count >= 0),
+    roles_posted_30d_count          INTEGER NOT NULL DEFAULT 0 CHECK (roles_posted_30d_count >= 0),
+    roles_posted_90d_count          INTEGER NOT NULL DEFAULT 0 CHECK (roles_posted_90d_count >= 0),
+    hiring_trend_90d                TEXT NOT NULL DEFAULT 'inactive'
+        CHECK (hiring_trend_90d IN ('surging', 'steady', 'cooling', 'inactive')),
+    updated_at                      TEXT NOT NULL,
+
+    PRIMARY KEY (org_nr, region_id),
+    CONSTRAINT chk_company_regions_org_nr_10digits
+        CHECK (length(org_nr) = 10 AND ltrim(org_nr, '0123456789') = ''),
+    CONSTRAINT chk_company_regions_zero_sample
+        CHECK (
+            (sampled_ads_count = 0 AND english_ratio_pct IS NULL)
+            OR (sampled_ads_count > 0 AND english_ratio_pct IS NOT NULL)
+        ),
+    CONSTRAINT chk_company_regions_lang_sum
+        CHECK (english_ads_count + swedish_ads_count + other_lang_ads_count = sampled_ads_count)
+);
+
 CREATE INDEX IF NOT EXISTS idx_companies_dir_jobs
     ON companies (is_directory_eligible, active_vgr_roles_count DESC, display_name ASC);
 CREATE INDEX IF NOT EXISTS idx_companies_dir_english
@@ -179,3 +211,7 @@ CREATE INDEX IF NOT EXISTS idx_company_verticals_lookup
     ON company_verticals (vertical, org_nr);
 CREATE INDEX IF NOT EXISTS idx_company_seniorities_lookup
     ON company_seniorities (seniority, org_nr);
+CREATE INDEX IF NOT EXISTS idx_company_regions_region_roles
+    ON company_regions (region_id, active_roles_count DESC, roles_posted_90d_count DESC, org_nr);
+CREATE INDEX IF NOT EXISTS idx_company_regions_region_en
+    ON company_regions (region_id, english_ratio_pct DESC, sampled_ads_count DESC, org_nr);

@@ -6,6 +6,7 @@ import { MODEL_BADGE_FALLBACK, MODEL_BADGE_STYLES } from './modelBadgeStyles';
 
 interface CompanyCardProps {
   company: CompanyCardItem;
+  regionDisplayName: string;
   trustLabels: Map<TrustBadgeId, string>;
   isShortlisted: boolean;
   onToggleShortlist: (orgNr: string) => void;
@@ -14,6 +15,7 @@ interface CompanyCardProps {
 
 export function CompanyCard({
   company,
+  regionDisplayName,
   trustLabels,
   isShortlisted,
   onToggleShortlist,
@@ -61,7 +63,7 @@ export function CompanyCard({
     return (
       <div className="flex flex-col gap-0.5">
         <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-          Platsbanken signal · Greater Gothenburg
+          Platsbanken signal · {regionDisplayName}
         </span>
         <div className="tabular-nums flex items-baseline gap-1.5 text-sm">
           <span className="font-semibold text-slate-900">

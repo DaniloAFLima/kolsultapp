@@ -23,6 +23,7 @@ import { Header } from './components/Header';
 import { MethodologyModal } from './components/MethodologyModal';
 import { MobileFilterDrawer } from './components/MobileFilterDrawer';
 import { appConfig } from './config/appConfig';
+import { ALL_REGION_OPTIONS, getRegionOption } from './config/regions';
 import { useDirectoryUrlState } from './hooks/useDirectoryUrlState';
 import { useShortlist } from './hooks/useShortlist';
 
@@ -48,7 +49,6 @@ export function App() {
 
   const brandName = meta?.brand.name ?? appConfig.brand.name;
   const tagline = meta?.brand.tagline ?? appConfig.brand.tagline;
-  const regionDisplayName = meta?.scope.regionDisplayName ?? appConfig.scope.regionDisplayName;
   const taxonomy = meta?.taxonomy ?? appConfig.taxonomy;
 
   const {
@@ -73,11 +73,29 @@ export function App() {
     setShortlistOnly,
     setSort,
     setPage,
+    setRegion,
     openCompanyDrawer,
     closeCompanyDrawer,
     clearAllFilters,
     removeSingleFilter,
   } = useDirectoryUrlState(brandName, listData?.total ?? null);
+
+  const regionFallback = getRegionOption(filters.region);
+  const regionDisplayName =
+    meta?.scope.regionId === filters.region
+      ? meta.scope.regionDisplayName
+      : regionFallback.displayName;
+  const linkedInLabel =
+    meta?.scope.regionId === filters.region
+      ? meta.scope.linkedInLabel
+      : regionFallback.linkedInLabel;
+  const linkedInQuery =
+    meta?.scope.regionId === filters.region
+      ? meta.scope.linkedInQuery
+      : regionFallback.linkedInQuery;
+  const availableRegions = meta?.scope.availableRegions?.length
+    ? meta.scope.availableRegions
+    : ALL_REGION_OPTIONS;
 
   const trustLabels = useMemo(() => {
     const map = new Map<TrustBadgeId, string>();
@@ -87,11 +105,11 @@ export function App() {
     return map;
   }, [taxonomy.trustBadges]);
 
-  // Fetch /api/v1/meta
+  // Fetch /api/v1/meta whenever active hub changes
   useEffect(() => {
     const controller = new AbortController();
     setMetaError(null);
-    fetchMeta(controller.signal)
+    fetchMeta(filters.region, controller.signal)
       .then((res) => {
         setMeta(res);
       })
@@ -100,7 +118,7 @@ export function App() {
         setMetaError(err instanceof ApiError ? err.message : 'Failed to load directory metadata.');
       });
     return () => controller.abort();
-  }, [retryCounter]);
+  }, [filters.region, retryCounter]);
 
   // Fetch /api/v1/companies whenever URL filters or shortlist selection change
   const shortlistKey = filters.shortlist ? shortlistOrgNrs.join(',') : '';
@@ -153,7 +171,7 @@ export function App() {
     };
   }, [filters, shortlistKey, retryCounter]);
 
-  // Fetch /api/v1/companies/{org_nr} when ?company= is set
+  // Fetch /api/v1/companies/{org_nr} when ?company= or ?region= is set
   useEffect(() => {
     if (!filters.company) {
       setDetailData(null);
@@ -163,7 +181,7 @@ export function App() {
     const controller = new AbortController();
     setDetailLoading(true);
     setDetailError(null);
-    fetchCompanyDetail(filters.company, controller.signal)
+    fetchCompanyDetail(filters.company, filters.region, controller.signal)
       .then((res) => {
         setDetailData(res);
         setDetailLoading(false);
@@ -174,7 +192,7 @@ export function App() {
         setDetailLoading(false);
       });
     return () => controller.abort();
-  }, [filters.company, retryCounter]);
+  }, [filters.company, filters.region, retryCounter]);
 
   const handleSelectCompany = useCallback(
     (orgNr: string, triggerEl: HTMLElement) => {
@@ -266,7 +284,9 @@ export function App() {
       <Header
         brandName={brandName}
         tagline={tagline}
-        regionDisplayName={regionDisplayName}
+        availableRegions={availableRegions}
+        selectedRegion={filters.region}
+        onSelectRegion={setRegion}
         datasetStats={meta?.datasetStats ?? null}
         searchInput={searchInput}
         onSearchChange={updateSearchInput}
@@ -327,6 +347,7 @@ export function App() {
 
                 {listData.items.length === 0 ? (
                   <EmptyState
+                    regionDisplayName={regionDisplayName}
                     activeFilterCount={activeFilterCount}
                     filters={filters}
                     onRemoveFilter={removeSingleFilter}
@@ -342,6 +363,7 @@ export function App() {
                       <CompanyCard
                         key={company.org_nr}
                         company={company}
+                        regionDisplayName={regionDisplayName}
                         trustLabels={trustLabels}
                         isShortlisted={isShortlisted(company.org_nr)}
                         onToggleShortlist={toggleShortlist}
@@ -405,6 +427,9 @@ export function App() {
         detail={detailData}
         loading={detailLoading}
         error={detailError}
+        regionDisplayName={regionDisplayName}
+        linkedInLabel={linkedInLabel}
+        linkedInQuery={linkedInQuery}
         trustLabels={trustLabels}
         isShortlisted={filters.company ? isShortlisted(filters.company) : false}
         shortlistEntry={filters.company ? shortlist[filters.company] : undefined}

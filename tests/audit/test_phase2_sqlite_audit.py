@@ -35,7 +35,16 @@ def test_eligible_company_batch_size_30_to_110(db_conn) -> None:
     eligible_count = db_conn.execute(
         "SELECT COUNT(*) FROM companies WHERE is_directory_eligible = 1"
     ).fetchone()[0]
-    assert 30 <= eligible_count <= 110, f"Expected 30-110 eligible firms, got {eligible_count}"
+    gbg_count = db_conn.execute(
+        """
+        SELECT COUNT(*)
+        FROM companies c
+        JOIN company_regions cr ON cr.org_nr = c.org_nr
+        WHERE c.is_directory_eligible = 1 AND cr.region_id = 'gothenburg'
+        """
+    ).fetchone()[0]
+    assert 30 <= gbg_count <= 110, f"Expected 30-110 Gothenburg eligible firms, got {gbg_count}"
+    assert eligible_count >= gbg_count >= 90, f"Unexpected multi-hub count: {eligible_count}"
 
 
 def test_100_percent_canonical_10_digit_luhn_org_nr(db_conn) -> None:

@@ -11,13 +11,14 @@ import json
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_APP_CONFIG_PATH = REPO_ROOT / "config" / "appConfig.json"
+DEFAULT_REGIONS_CONFIG_PATH = REPO_ROOT / "config" / "regions.json"
 DEFAULT_ENV_PATH = REPO_ROOT / ".env"
 
 
@@ -148,9 +149,75 @@ def load_runtime_settings(env_path: Path = DEFAULT_ENV_PATH) -> RuntimeSettings:
     )
 
 
+class RegionConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    displayName: str
+    shortName: str
+    isDefault: bool = False
+    queryMode: Literal["municipalities", "county"]
+    county: AreaCode
+    primaryMunicipality: AreaCode
+    municipalities: list[AreaCode] = Field(default_factory=list)
+    linkedInLabel: str
+    linkedInQuery: str
+
+
+class AllRegionOption(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: Literal["all"] = "all"
+    displayName: str
+    shortName: str
+    linkedInLabel: str
+    linkedInQuery: str
+
+
+class RegionsConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    defaultRegionId: str
+    allOption: AllRegionOption
+    regions: list[RegionConfig]
+
+    def region_map(self) -> dict[str, RegionConfig]:
+        return {r.id: r for r in self.regions}
+
+    def get_region(self, region_id: str) -> RegionConfig:
+        mapping = self.region_map()
+        if region_id not in mapping:
+            raise KeyError(f"Unknown region_id: {region_id!r}")
+        return mapping[region_id]
+
+
 @lru_cache(maxsize=1)
 def get_app_config() -> AppConfig:
     return load_app_config()
+
+
+def load_regions_config(config_path: Path = DEFAULT_REGIONS_CONFIG_PATH) -> RegionsConfig:
+    """Load and validate `config/regions.json`."""
+    with config_path.open("r", encoding="utf-8") as fh:
+        raw: dict[str, Any] = json.load(fh)
+    return RegionsConfig.model_validate(raw)
+
+
+@lru_cache(maxsize=1)
+def get_regions_config() -> RegionsConfig:
+    return load_regions_config()
+
+
+def resolve_region(
+    region_id: str | None,
+    regions_cfg: RegionsConfig | None = None,
+) -> tuple[str, RegionConfig | None]:
+    """Resolve `region_id` (defaulting to config default) into `(canonical_id, RegionConfig | None)`."""
+    cfg = regions_cfg or get_regions_config()
+    target = (region_id or cfg.defaultRegionId).strip().lower()
+    if target == cfg.allOption.id:
+        return "all", None
+    return target, cfg.get_region(target)
 
 
 @lru_cache(maxsize=1)

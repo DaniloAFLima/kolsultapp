@@ -1,0 +1,91 @@
+{
+  "defaultRegionId": "gothenburg",
+  "allOption": {
+    "id": "all",
+    "displayName": "All 4 Hubs",
+    "shortName": "All 4 Hubs",
+    "linkedInLabel": "Sweden",
+    "linkedInQuery": "Sweden"
+  },
+  "regions": [
+    {
+      "id": "gothenburg",
+      "displayName": "Greater Gothenburg",
+      "shortName": "Gothenburg",
+      "isDefault": true,
+      "queryMode": "municipalities",
+      "county": {
+        "code": "14",
+        "name": "Västra Götalands län"
+      },
+      "primaryMunicipality": {
+        "code": "1480",
+        "name": "Göteborg"
+      },
+      "municipalities": [
+        { "code": "1480", "name": "Göteborg" },
+        { "code": "1481", "name": "Mölndal" },
+        { "code": "1402", "name": "Partille" },
+        { "code": "1401", "name": "Härryda" },
+        { "code": "1482", "name": "Kungälv" },
+        { "code": "1384", "name": "Kungsbacka" }
+      ],
+      "linkedInLabel": "Gothenburg",
+      "linkedInQuery": "Göteborg"
+    },
+    {
+      "id": "stockholm",
+      "displayName": "Stockholm",
+      "shortName": "Stockholm",
+      "isDefault": false,
+      "queryMode": "county",
+      "county": {
+        "code": "01",
+        "name": "Stockholms län"
+      },
+      "primaryMunicipality": {
+        "code": "0180",
+        "name": "Stockholm"
+      },
+      "municipalities": [],
+      "linkedInLabel": "Stockholm",
+      "linkedInQuery": "Stockholm"
+    },
+    {
+      "id": "malmo_skane",
+      "displayName": "Malmö & Skåne",
+      "shortName": "Malmö & Skåne",
+      "isDefault": false,
+      "queryMode": "county",
+      "county": {
+        "code": "12",
+        "name": "Skåne län"
+      },
+      "primaryMunicipality": {
+        "code": "1280",
+        "name": "Malmö"
+      },
+      "municipalities": [],
+      "linkedInLabel": "Malmö",
+      "linkedInQuery": "Malmö"
+    },
+    {
+      "id": "linkoping_ostergotland",
+      "displayName": "Linköping & Östergötland",
+      "shortName": "Linköping & Östergötland",
+      "isDefault": false,
+      "queryMode": "county",
+      "county": {
+        "code": "05",
+        "name": "Östergötlands län"
+      },
+      "primaryMunicipality": {
+        "code": "0580",
+        "name": "Linköping"
+      },
+      "municipalities": [],
+      "linkedInLabel": "Linköping",
+      "linkedInQuery": "Linköping"
+    }
+  ]
+}

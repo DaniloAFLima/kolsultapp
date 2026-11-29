@@ -3,6 +3,7 @@ import type {
   CompanyDetailResponse,
   DirectoryFiltersState,
   MetaResponse,
+  RegionId,
 } from './types';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1';
@@ -47,8 +48,9 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function fetchMeta(signal?: AbortSignal): Promise<MetaResponse> {
-  return fetchJson<MetaResponse>(`${API_BASE}/meta`, signal);
+export function fetchMeta(region: RegionId = 'gothenburg', signal?: AbortSignal): Promise<MetaResponse> {
+  const params = new URLSearchParams({ region });
+  return fetchJson<MetaResponse>(`${API_BASE}/meta?${params.toString()}`, signal);
 }
 
 export function fetchCompanies(
@@ -58,6 +60,7 @@ export function fetchCompanies(
   shortlistOrgNrs: string[] = []
 ): Promise<CompaniesListResponse> {
   const params = new URLSearchParams();
+  params.set('region', filters.region);
   if (filters.q.trim()) {
     params.set('q', filters.q.trim());
   }
@@ -96,7 +99,12 @@ export function fetchCompanies(
 
 export function fetchCompanyDetail(
   orgNr: string,
+  region: RegionId = 'gothenburg',
   signal?: AbortSignal
 ): Promise<CompanyDetailResponse> {
-  return fetchJson<CompanyDetailResponse>(`${API_BASE}/companies/${encodeURIComponent(orgNr)}`, signal);
+  const params = new URLSearchParams({ region });
+  return fetchJson<CompanyDetailResponse>(
+    `${API_BASE}/companies/${encodeURIComponent(orgNr)}?${params.toString()}`,
+    signal
+  );
 }

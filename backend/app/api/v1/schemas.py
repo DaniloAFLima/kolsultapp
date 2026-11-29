@@ -14,6 +14,7 @@ DiscoverySource = Literal["platsbanken", "curated_flagship"]
 HiringSignalMode = Literal["platsbanken_tracked", "career_site_only", "broker_portal"]
 HiringTrend = Literal["surging", "steady", "cooling", "inactive"]
 DetectedLanguage = Literal["en", "sv", "other"]
+RegionId = Literal["gothenburg", "stockholm", "malmo_skane", "linkoping_ostergotland", "all"]
 
 
 class BrandMeta(BaseModel):
@@ -33,15 +34,32 @@ class AreaMeta(BaseModel):
     name: str
 
 
+class RegionOptionMeta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: RegionId
+    displayName: str
+    shortName: str
+    countyCode: Optional[str] = None
+    countyName: Optional[str] = None
+    linkedInLabel: str
+    linkedInQuery: str
+    isDefault: bool = False
+
+
 class ScopeMeta(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    regionId: RegionId = "gothenburg"
     regionDisplayName: str
     countryCode: str
     county: AreaMeta
     primaryMunicipality: AreaMeta
     metroMunicipalities: list[AreaMeta] = Field(default_factory=list)
     lookbackDaysDefault: int
+    linkedInLabel: str = "Gothenburg"
+    linkedInQuery: str = "Göteborg"
+    availableRegions: list[RegionOptionMeta] = Field(default_factory=list)
 
 
 class CompanyModelMeta(BaseModel):
@@ -124,6 +142,7 @@ class CompanyCardItem(BaseModel):
     logo_url: Optional[str] = None
     website_domain: Optional[str] = None
     top_municipalities: list[str] = Field(default_factory=list)
+    active_regions: list[str] = Field(default_factory=list)
     trust_badges: list[TrustBadgeId]
     verticals: list[Vertical]
     seniority_profiles: list[SeniorityProfile]

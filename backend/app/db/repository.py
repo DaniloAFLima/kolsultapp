@@ -154,6 +154,7 @@ def upsert_job_postings(conn: sqlite3.Connection, postings: Iterable[Mapping[str
             {
                 "ad_id": str(p["ad_id"]),
                 "org_nr": org_nr,
+                "region_id": str(p.get("region_id") or "gothenburg"),
                 "headline": str(p["headline"]).strip(),
                 "description_snippet": p.get("description_snippet"),
                 "detected_language": str(p["detected_language"]),
@@ -179,7 +180,7 @@ def upsert_job_postings(conn: sqlite3.Connection, postings: Iterable[Mapping[str
     conn.executemany(
         """
         INSERT INTO job_postings (
-            ad_id, org_nr, headline, description_snippet,
+            ad_id, org_nr, region_id, headline, description_snippet,
             detected_language, language_confidence,
             county_code, municipality_code, municipality_name,
             occupation_label, number_of_vacancies,
@@ -187,7 +188,7 @@ def upsert_job_postings(conn: sqlite3.Connection, postings: Iterable[Mapping[str
             published_at, application_deadline_at, removed_at,
             is_active, ingested_at
         ) VALUES (
-            :ad_id, :org_nr, :headline, :description_snippet,
+            :ad_id, :org_nr, :region_id, :headline, :description_snippet,
             :detected_language, :language_confidence,
             :county_code, :municipality_code, :municipality_name,
             :occupation_label, :number_of_vacancies,
@@ -197,6 +198,7 @@ def upsert_job_postings(conn: sqlite3.Connection, postings: Iterable[Mapping[str
         )
         ON CONFLICT(ad_id) DO UPDATE SET
             org_nr = excluded.org_nr,
+            region_id = excluded.region_id,
             headline = excluded.headline,
             description_snippet = excluded.description_snippet,
             detected_language = excluded.detected_language,
@@ -217,6 +219,73 @@ def upsert_job_postings(conn: sqlite3.Connection, postings: Iterable[Mapping[str
         rows,
     )
     return len(rows)
+
+
+def upsert_company_region(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
+    """Idempotently upsert per-region metrics for a company `(org_nr, region_id)`."""
+    org_nr = validate_org_nr(str(data["org_nr"]))
+    now = utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO company_regions (
+            org_nr, region_id, is_curated_in_region,
+            sampled_ads_count, english_ads_count, swedish_ads_count,
+            other_lang_ads_count, english_ratio_pct,
+            active_roles_count, roles_posted_30d_count, roles_posted_90d_count,
+            hiring_trend_90d, updated_at
+        ) VALUES (
+            :org_nr, :region_id, :is_curated_in_region,
+            :sampled_ads_count, :english_ads_count, :swedish_ads_count,
+            :other_lang_ads_count, :english_ratio_pct,
+            :active_roles_count, :roles_posted_30d_count, :roles_posted_90d_count,
+            :hiring_trend_90d, :updated_at
+        )
+        ON CONFLICT(org_nr, region_id) DO UPDATE SET
+            is_curated_in_region = excluded.is_curated_in_region,
+            sampled_ads_count = excluded.sampled_ads_count,
+            english_ads_count = excluded.english_ads_count,
+            swedish_ads_count = excluded.swedish_ads_count,
+            other_lang_ads_count = excluded.other_lang_ads_count,
+            english_ratio_pct = excluded.english_ratio_pct,
+            active_roles_count = excluded.active_roles_count,
+            roles_posted_30d_count = excluded.roles_posted_30d_count,
+            roles_posted_90d_count = excluded.roles_posted_90d_count,
+            hiring_trend_90d = excluded.hiring_trend_90d,
+            updated_at = excluded.updated_at
+        """,
+        {
+            "org_nr": org_nr,
+            "region_id": str(data["region_id"]),
+            "is_curated_in_region": int(bool(data.get("is_curated_in_region", False))),
+            "sampled_ads_count": int(data.get("sampled_ads_count", 0)),
+            "english_ads_count": int(data.get("english_ads_count", 0)),
+            "swedish_ads_count": int(data.get("swedish_ads_count", 0)),
+            "other_lang_ads_count": int(data.get("other_lang_ads_count", 0)),
+            "english_ratio_pct": data.get("english_ratio_pct"),
+            "active_roles_count": int(data.get("active_roles_count", 0)),
+            "roles_posted_30d_count": int(data.get("roles_posted_30d_count", 0)),
+            "roles_posted_90d_count": int(data.get("roles_posted_90d_count", 0)),
+            "hiring_trend_90d": str(data.get("hiring_trend_90d", "inactive")),
+            "updated_at": str(data.get("updated_at") or now),
+        },
+    )
+
+
+def prune_company_regions(
+    conn: sqlite3.Connection,
+    region_id: str,
+    keep_org_nrs: Iterable[str],
+) -> None:
+    """Remove stale `company_regions` rows for `region_id` no longer in the current batch."""
+    keep_list = sorted({validate_org_nr(o) for o in keep_org_nrs})
+    if not keep_list:
+        conn.execute("DELETE FROM company_regions WHERE region_id = ?", (region_id,))
+        return
+    placeholders = ",".join("?" for _ in keep_list)
+    conn.execute(
+        f"DELETE FROM company_regions WHERE region_id = ? AND org_nr NOT IN ({placeholders})",
+        [region_id, *keep_list],
+    )
 
 
 def upsert_enrichment(
@@ -368,19 +437,89 @@ def get_dataset_summary(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
-def get_meta_stats(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Return live summary stats for GET /api/v1/meta."""
-    row = conn.execute(
+def _regional_stats_cte(region: str = "gothenburg") -> tuple[str, list[Any]]:
+    """Build the `rs` CTE aggregating per-region or cross-hub company metrics."""
+    if region == "all":
+        cte = """
+        WITH rs AS (
+            SELECT
+                org_nr,
+                SUM(active_roles_count) AS active_roles_count,
+                SUM(roles_posted_90d_count) AS roles_posted_90d_count,
+                SUM(sampled_ads_count) AS sampled_ads_count,
+                SUM(english_ads_count) AS english_ads_count,
+                SUM(swedish_ads_count) AS swedish_ads_count,
+                SUM(other_lang_ads_count) AS other_lang_ads_count,
+                CASE
+                    WHEN SUM(sampled_ads_count) > 0
+                    THEN ROUND(100.0 * SUM(english_ads_count) / SUM(sampled_ads_count), 1)
+                    ELSE NULL
+                END AS english_ratio_pct,
+                CASE
+                    WHEN MAX(CASE
+                        WHEN hiring_trend_90d = 'surging' THEN 3
+                        WHEN hiring_trend_90d = 'steady' THEN 2
+                        WHEN hiring_trend_90d = 'cooling' THEN 1
+                        ELSE 0
+                    END) = 3 THEN 'surging'
+                    WHEN MAX(CASE
+                        WHEN hiring_trend_90d = 'surging' THEN 3
+                        WHEN hiring_trend_90d = 'steady' THEN 2
+                        WHEN hiring_trend_90d = 'cooling' THEN 1
+                        ELSE 0
+                    END) = 2 THEN 'steady'
+                    WHEN MAX(CASE
+                        WHEN hiring_trend_90d = 'surging' THEN 3
+                        WHEN hiring_trend_90d = 'steady' THEN 2
+                        WHEN hiring_trend_90d = 'cooling' THEN 1
+                        ELSE 0
+                    END) = 1 THEN 'cooling'
+                    ELSE 'inactive'
+                END AS hiring_trend_90d,
+                MAX(updated_at) AS region_updated_at
+            FROM company_regions
+            GROUP BY org_nr
+        )
         """
+        return cte, []
+
+    cte = """
+    WITH rs AS (
+        SELECT
+            org_nr,
+            active_roles_count,
+            roles_posted_90d_count,
+            sampled_ads_count,
+            english_ads_count,
+            swedish_ads_count,
+            other_lang_ads_count,
+            english_ratio_pct,
+            hiring_trend_90d,
+            updated_at AS region_updated_at
+        FROM company_regions
+        WHERE region_id = ?
+    )
+    """
+    return cte, [region]
+
+
+def get_meta_stats(conn: sqlite3.Connection, region: str = "gothenburg") -> dict[str, Any]:
+    """Return live summary stats for GET /api/v1/meta scoped to a hub or all hubs."""
+    cte_sql, cte_params = _regional_stats_cte(region)
+    row = conn.execute(
+        f"""
+        {cte_sql}
         SELECT
             COUNT(*) AS total_eligible,
-            COALESCE(SUM(CASE WHEN active_vgr_roles_count > 0 THEN 1 ELSE 0 END), 0) AS actively_hiring,
-            COALESCE(SUM(active_vgr_roles_count), 0) AS total_active_roles,
-            COALESCE(SUM(CASE WHEN sampled_ads_count > 0 AND english_ratio_pct >= 50.0 THEN 1 ELSE 0 END), 0) AS en_50_plus,
-            MAX(updated_at) AS last_updated_at
-        FROM companies
-        WHERE is_directory_eligible = 1
-        """
+            COALESCE(SUM(CASE WHEN rs.active_roles_count > 0 THEN 1 ELSE 0 END), 0) AS actively_hiring,
+            COALESCE(SUM(rs.active_roles_count), 0) AS total_active_roles,
+            COALESCE(SUM(CASE WHEN rs.sampled_ads_count > 0 AND rs.english_ratio_pct >= 50.0 THEN 1 ELSE 0 END), 0) AS en_50_plus,
+            MAX(COALESCE(rs.region_updated_at, c.updated_at)) AS last_updated_at
+        FROM companies c
+        JOIN rs ON rs.org_nr = c.org_nr
+        WHERE c.is_directory_eligible = 1
+        """,
+        cte_params,
     ).fetchone()
     return {
         "totalEligibleCompanies": int(row["total_eligible"] or 0),
@@ -442,11 +581,11 @@ def _build_where_clause(
         params.extend(models)
 
     if min_en is not None and min_en > 0:
-        clauses.append("c.sampled_ads_count > 0 AND c.english_ratio_pct >= ?")
+        clauses.append("rs.sampled_ads_count > 0 AND rs.english_ratio_pct >= ?")
         params.append(float(min_en))
 
     if active_only:
-        clauses.append("c.active_vgr_roles_count > 0")
+        clauses.append("rs.active_roles_count > 0")
 
     if source in ("platsbanken", "curated_flagship"):
         clauses.append("c.discovery_source = ?")
@@ -526,20 +665,25 @@ def _load_top_municipalities_map(
     conn: sqlite3.Connection,
     org_nrs: Sequence[str],
     limit_per_company: int = 2,
+    region: str = "gothenburg",
 ) -> dict[str, list[str]]:
     if not org_nrs:
         return {}
     placeholders = ",".join("?" for _ in org_nrs)
     result: dict[str, list[str]] = {o: [] for o in org_nrs}
+    region_clause = "" if region == "all" else "AND region_id = ?"
+    params: list[Any] = [*org_nrs] if region == "all" else [*org_nrs, region]
     rows = conn.execute(
         f"""
         SELECT org_nr, municipality_name, COUNT(*) AS cnt
         FROM job_postings
-        WHERE org_nr IN ({placeholders}) AND municipality_name IS NOT NULL AND trim(municipality_name) != ''
+        WHERE org_nr IN ({placeholders})
+          {region_clause}
+          AND municipality_name IS NOT NULL AND trim(municipality_name) != ''
         GROUP BY org_nr, municipality_name
         ORDER BY org_nr ASC, cnt DESC, municipality_name ASC
         """,
-        list(org_nrs),
+        params,
     ).fetchall()
     for r in rows:
         lst = result[r["org_nr"]]
@@ -548,15 +692,34 @@ def _load_top_municipalities_map(
     return result
 
 
+def _load_active_regions_map(
+    conn: sqlite3.Connection,
+    org_nrs: Sequence[str],
+) -> dict[str, list[str]]:
+    if not org_nrs:
+        return {}
+    placeholders = ",".join("?" for _ in org_nrs)
+    result: dict[str, list[str]] = {o: [] for o in org_nrs}
+    rows = conn.execute(
+        f"SELECT org_nr, region_id FROM company_regions WHERE org_nr IN ({placeholders}) ORDER BY region_id",
+        list(org_nrs),
+    ).fetchall()
+    for r in rows:
+        result[r["org_nr"]].append(r["region_id"])
+    return result
+
+
 def _row_to_card_item(
     row: sqlite3.Row,
     verticals: list[str],
     seniorities: list[str],
     top_municipalities: list[str] | None = None,
+    active_regions: list[str] | None = None,
 ) -> dict[str, Any]:
-    sampled = int(row["sampled_ads_count"])
+    sampled = int(row["rs_sampled_ads_count"] if row["rs_sampled_ads_count"] is not None else 0)
     website_url = row["website_url"]
     careers_url = row["careers_url"]
+    active_roles = int(row["rs_active_roles_count"] if row["rs_active_roles_count"] is not None else 0)
     return {
         "org_nr": row["org_nr"],
         "legal_name": row["legal_name"],
@@ -572,25 +735,27 @@ def _row_to_card_item(
         "logo_url": row["logo_url"],
         "website_domain": _extract_website_domain(website_url, careers_url),
         "top_municipalities": top_municipalities or [],
+        "active_regions": active_regions or [],
         "trust_badges": _extract_trust_badges(row),
         "verticals": verticals,
         "seniority_profiles": seniorities,
         "sampled_ads_count": sampled,
         "en_sample_size": sampled,
-        "english_ads_count": int(row["english_ads_count"]),
-        "swedish_ads_count": int(row["swedish_ads_count"]),
-        "other_lang_ads_count": int(row["other_lang_ads_count"]),
-        "english_ratio_pct": row["english_ratio_pct"],
-        "active_vgr_roles_count": int(row["active_vgr_roles_count"]),
-        "active_gbg_roles_count": int(row["active_gbg_roles_count"]),
-        "roles_posted_90d_count": int(row["roles_posted_90d_count"]),
-        "hiring_trend_90d": row["hiring_trend_90d"],
+        "english_ads_count": int(row["rs_english_ads_count"] or 0),
+        "swedish_ads_count": int(row["rs_swedish_ads_count"] or 0),
+        "other_lang_ads_count": int(row["rs_other_lang_ads_count"] or 0),
+        "english_ratio_pct": row["rs_english_ratio_pct"],
+        "active_vgr_roles_count": active_roles,
+        "active_gbg_roles_count": active_roles,
+        "roles_posted_90d_count": int(row["rs_roles_posted_90d_count"] or 0),
+        "hiring_trend_90d": row["rs_hiring_trend_90d"] or "inactive",
     }
 
 
 def query_companies(
     conn: sqlite3.Connection,
     *,
+    region: str = "gothenburg",
     q: str | None = None,
     models: Sequence[str] = (),
     min_en: float | None = None,
@@ -608,7 +773,8 @@ def query_companies(
     canonical_seniorities: Sequence[str] = (),
     canonical_trust_badges: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Query eligible companies with pagination, sorting, and disjunctive facet counts."""
+    """Query eligible companies for a hub (or all hubs) with pagination, sorting, and disjunctive facets."""
+    cte_sql, cte_params = _regional_stats_cte(region)
     where_sql, params = _build_where_clause(
         q=q,
         models=models,
@@ -622,23 +788,32 @@ def query_companies(
     )
 
     total = int(
-        conn.execute(f"SELECT COUNT(*) FROM companies c WHERE {where_sql}", params).fetchone()[0]
+        conn.execute(
+            f"""
+            {cte_sql}
+            SELECT COUNT(*)
+            FROM companies c
+            JOIN rs ON rs.org_nr = c.org_nr
+            WHERE {where_sql}
+            """,
+            [*cte_params, *params],
+        ).fetchone()[0]
     )
     total_pages = (total + page_size - 1) // page_size if total > 0 else 0
 
     if sort in ("english_ratio_desc", "english_desc"):
         order_sql = (
-            "(c.english_ratio_pct IS NULL) ASC, "
-            "c.english_ratio_pct DESC, "
-            "c.sampled_ads_count DESC, "
+            "(rs.english_ratio_pct IS NULL) ASC, "
+            "rs.english_ratio_pct DESC, "
+            "rs.sampled_ads_count DESC, "
             "lower(c.display_name) ASC"
         )
     elif sort == "name_asc":
         order_sql = "lower(c.display_name) ASC"
     else:
         order_sql = (
-            "c.active_vgr_roles_count DESC, "
-            "c.roles_posted_90d_count DESC, "
+            "rs.active_roles_count DESC, "
+            "rs.roles_posted_90d_count DESC, "
             "(c.hiring_signal_mode = 'broker_portal') DESC, "
             "lower(c.display_name) ASC"
         )
@@ -646,29 +821,42 @@ def query_companies(
     offset = (page - 1) * page_size
     rows = conn.execute(
         f"""
-        SELECT c.*
+        {cte_sql}
+        SELECT
+            c.*,
+            rs.sampled_ads_count AS rs_sampled_ads_count,
+            rs.english_ads_count AS rs_english_ads_count,
+            rs.swedish_ads_count AS rs_swedish_ads_count,
+            rs.other_lang_ads_count AS rs_other_lang_ads_count,
+            rs.english_ratio_pct AS rs_english_ratio_pct,
+            rs.active_roles_count AS rs_active_roles_count,
+            rs.roles_posted_90d_count AS rs_roles_posted_90d_count,
+            rs.hiring_trend_90d AS rs_hiring_trend_90d
         FROM companies c
+        JOIN rs ON rs.org_nr = c.org_nr
         WHERE {where_sql}
         ORDER BY {order_sql}
         LIMIT ? OFFSET ?
         """,
-        [*params, page_size, offset],
+        [*cte_params, *params, page_size, offset],
     ).fetchall()
 
     org_nrs_page = [r["org_nr"] for r in rows]
     verts_map, sens_map = _load_company_facets_map(conn, org_nrs_page)
-    munis_map = _load_top_municipalities_map(conn, org_nrs_page, limit_per_company=2)
+    munis_map = _load_top_municipalities_map(conn, org_nrs_page, limit_per_company=2, region=region)
+    regions_map = _load_active_regions_map(conn, org_nrs_page)
     items = [
         _row_to_card_item(
             r,
             verts_map.get(r["org_nr"], []),
             sens_map.get(r["org_nr"], []),
             munis_map.get(r["org_nr"], []),
+            regions_map.get(r["org_nr"], []),
         )
         for r in rows
     ]
 
-    # Disjunctive (exclude-own-facet) counters
+    # Disjunctive (exclude-own-facet) counters scoped to selected region
     # 1. Models facet (exclude `models`)
     w_m, p_m = _build_where_clause(
         q=q, models=(), min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
@@ -677,8 +865,15 @@ def query_companies(
     m_counts = {
         r["company_model"]: int(r["cnt"])
         for r in conn.execute(
-            f"SELECT c.company_model, COUNT(*) AS cnt FROM companies c WHERE {w_m} AND c.company_model IS NOT NULL GROUP BY c.company_model",
-            p_m,
+            f"""
+            {cte_sql}
+            SELECT c.company_model, COUNT(*) AS cnt
+            FROM companies c
+            JOIN rs ON rs.org_nr = c.org_nr
+            WHERE {w_m} AND c.company_model IS NOT NULL
+            GROUP BY c.company_model
+            """,
+            [*cte_params, *p_m],
         ).fetchall()
     }
 
@@ -691,13 +886,15 @@ def query_companies(
         r["vertical"]: int(r["cnt"])
         for r in conn.execute(
             f"""
+            {cte_sql}
             SELECT cv.vertical, COUNT(DISTINCT c.org_nr) AS cnt
             FROM companies c
+            JOIN rs ON rs.org_nr = c.org_nr
             JOIN company_verticals cv ON cv.org_nr = c.org_nr
             WHERE {w_v}
             GROUP BY cv.vertical
             """,
-            p_v,
+            [*cte_params, *p_v],
         ).fetchall()
     }
 
@@ -710,13 +907,15 @@ def query_companies(
         r["seniority"]: int(r["cnt"])
         for r in conn.execute(
             f"""
+            {cte_sql}
             SELECT cs.seniority, COUNT(DISTINCT c.org_nr) AS cnt
             FROM companies c
+            JOIN rs ON rs.org_nr = c.org_nr
             JOIN company_seniorities cs ON cs.org_nr = c.org_nr
             WHERE {w_s}
             GROUP BY cs.seniority
             """,
-            p_s,
+            [*cte_params, *p_s],
         ).fetchall()
     }
 
@@ -727,14 +926,16 @@ def query_companies(
     )
     t_row = conn.execute(
         f"""
+        {cte_sql}
         SELECT
             COALESCE(SUM(CASE WHEN c.has_almega_kompetensforetagen = 1 THEN 1 ELSE 0 END), 0) AS kf,
             COALESCE(SUM(CASE WHEN c.has_innovationsforetagen = 1 THEN 1 ELSE 0 END), 0) AS inf,
             COALESCE(SUM(CASE WHEN c.has_kollektivavtal = 1 THEN 1 ELSE 0 END), 0) AS koll
         FROM companies c
+        JOIN rs ON rs.org_nr = c.org_nr
         WHERE {w_t}
         """,
-        p_t,
+        [*cte_params, *p_t],
     ).fetchone()
     t_counts = {
         "almega_kompetensforetagen": int(t_row["kf"] or 0),
@@ -757,23 +958,46 @@ def query_companies(
     }
 
 
-def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] | None:
-    """Return full company profile, provenance, evidence quotes, and up to 10 recent postings."""
+def get_company_detail(
+    conn: sqlite3.Connection,
+    org_nr: str,
+    *,
+    region: str = "gothenburg",
+) -> dict[str, Any] | None:
+    """Return full company profile, provenance, evidence quotes, and up to 15 postings in the selected hub."""
     clean_org = validate_org_nr(org_nr)
+    cte_sql, cte_params = _regional_stats_cte(region)
     row = conn.execute(
-        "SELECT * FROM companies WHERE org_nr = ? AND is_directory_eligible = 1",
-        (clean_org,),
+        f"""
+        {cte_sql}
+        SELECT
+            c.*,
+            rs.sampled_ads_count AS rs_sampled_ads_count,
+            rs.english_ads_count AS rs_english_ads_count,
+            rs.swedish_ads_count AS rs_swedish_ads_count,
+            rs.other_lang_ads_count AS rs_other_lang_ads_count,
+            rs.english_ratio_pct AS rs_english_ratio_pct,
+            rs.active_roles_count AS rs_active_roles_count,
+            rs.roles_posted_90d_count AS rs_roles_posted_90d_count,
+            rs.hiring_trend_90d AS rs_hiring_trend_90d
+        FROM companies c
+        LEFT JOIN rs ON rs.org_nr = c.org_nr
+        WHERE c.org_nr = ? AND c.is_directory_eligible = 1
+        """,
+        [*cte_params, clean_org],
     ).fetchone()
     if row is None:
         return None
 
     verts_map, sens_map = _load_company_facets_map(conn, [clean_org])
-    munis_map = _load_top_municipalities_map(conn, [clean_org], limit_per_company=2)
+    munis_map = _load_top_municipalities_map(conn, [clean_org], limit_per_company=2, region=region)
+    regions_map = _load_active_regions_map(conn, [clean_org])
     base = _row_to_card_item(
         row,
         verts_map.get(clean_org, []),
         sens_map.get(clean_org, []),
         munis_map.get(clean_org, []),
+        regions_map.get(clean_org, []),
     )
 
     enr = conn.execute("SELECT * FROM enrichments WHERE org_nr = ?", (clean_org,)).fetchone()
@@ -798,29 +1022,34 @@ def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] 
     source_urls = json.loads(enr["source_urls_json"]) if enr else []
     has_website_evidence = any("arbetsformedlingen.se" not in u for u in source_urls)
 
+    region_filter_sql = "" if region == "all" else "AND region_id = ?"
+    region_filter_params: list[Any] = [clean_org] if region == "all" else [clean_org, region]
+
     municipality_breakdown = [
         {"label": r["label"], "count": int(r["cnt"])}
         for r in conn.execute(
-            """
+            f"""
             SELECT municipality_name AS label, COUNT(*) AS cnt
             FROM job_postings
-            WHERE org_nr = ? AND municipality_name IS NOT NULL AND trim(municipality_name) != ''
+            WHERE org_nr = ? {region_filter_sql}
+              AND municipality_name IS NOT NULL AND trim(municipality_name) != ''
             GROUP BY municipality_name
             ORDER BY cnt DESC, label ASC
             """,
-            (clean_org,),
+            region_filter_params,
         ).fetchall()
     ]
 
     role_counts_en: dict[str, int] = {}
     for r in conn.execute(
-        """
+        f"""
         SELECT occupation_label AS label, COUNT(*) AS cnt
         FROM job_postings
-        WHERE org_nr = ? AND occupation_label IS NOT NULL AND trim(occupation_label) != ''
+        WHERE org_nr = ? {region_filter_sql}
+          AND occupation_label IS NOT NULL AND trim(occupation_label) != ''
         GROUP BY occupation_label
         """,
-        (clean_org,),
+        region_filter_params,
     ).fetchall():
         en_label = translate_occupation_label(r["label"])
         role_counts_en[en_label] = role_counts_en.get(en_label, 0) + int(r["cnt"])
@@ -848,16 +1077,16 @@ def get_company_detail(conn: sqlite3.Connection, org_nr: str) -> dict[str, Any] 
             "is_active": bool(p["is_active"]),
         }
         for p in conn.execute(
-            """
+            f"""
             SELECT ad_id, headline, detected_language, municipality_name,
                    occupation_label, published_at, application_deadline_at,
                    application_url, source_url, is_active
             FROM job_postings
-            WHERE org_nr = ?
+            WHERE org_nr = ? {region_filter_sql}
             ORDER BY (detected_language = 'en') DESC, is_active DESC, published_at DESC
             LIMIT 15
             """,
-            (clean_org,),
+            region_filter_params,
         ).fetchall()
     ]
 

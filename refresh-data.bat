@@ -10,12 +10,12 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 echo ============================================================================
-echo  Refreshing Greater Gothenburg JobTech / Platsbanken ads and SQLite metrics
-echo  (Reuses cached LLM enrichments where source content is unchanged)
+echo  Refreshing all 4 Swedish Hubs (Gothenburg, Stockholm, Skane, Ostergotland)
+echo  JobTech / Platsbanken ads + SQLite metrics (reuses cached LLM enrichments)
 echo ============================================================================
 echo.
 
-.\.venv\Scripts\python.exe -m app.etl.pipeline --refresh-jobtech
+.\.venv\Scripts\python.exe -m app.etl.pipeline --regions all --refresh-jobtech
 set "EXIT_CODE=%ERRORLEVEL%"
 
 echo.

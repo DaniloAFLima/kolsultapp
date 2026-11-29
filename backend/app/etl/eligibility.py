@@ -131,7 +131,10 @@ DIRECT_EMPLOYER_NAME_RE = re.compile(
     r"försäkring|bank\b|finans\b|energi\b|volvo\b|skf\b|astrazeneca|essity|"
     r"stena\b|polestar|zeekr|geely|ericsson|saab\b|gkn\b|nordea|seb\b|handelsbanken|"
     r"swedbank|liseberg|göteborgs\s+spårvägar|västtrafik|chalmers|capio|attendo|"
-    r"göteborgsfamiljen|telemarketing|sales\s+tm)\b",
+    r"göteborgsfamiljen|telemarketing|sales\s+tm|"
+    r"axis\s+communications|siemens\s+energy|siemens\b|scania\b|spotify\b|klarna\b|"
+    r"atlas\s+copco|tetra\s+pak|alfa\s+laval|sandvik\b|ikea\b|vattenfall|electrolux|"
+    r"husqvarna|epiroc|autoliv|securitas|postnord|fortnox|telia\b|telenor|tele2)\b",
     re.IGNORECASE,
 )
 

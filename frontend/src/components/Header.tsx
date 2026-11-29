@@ -3,20 +3,31 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  ChevronDown,
   Download,
   Globe,
   Info,
+  MapPin,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import type { CompanyModel, DirectoryFiltersState, DiscoverySource, MetaResponse } from '../api/types';
-import { appConfig } from '../config/appConfig';
+import type {
+  CompanyModel,
+  DirectoryFiltersState,
+  DiscoverySource,
+  MetaResponse,
+  RegionId,
+  RegionOption,
+} from '../api/types';
+import { ALL_REGION_OPTIONS } from '../config/regions';
 
 interface HeaderProps {
   brandName: string;
   tagline: string;
-  regionDisplayName: string;
+  availableRegions: RegionOption[];
+  selectedRegion: RegionId;
+  onSelectRegion: (region: RegionId) => void;
   datasetStats: MetaResponse['datasetStats'] | null;
   searchInput: string;
   onSearchChange: (value: string) => void;
@@ -36,7 +47,9 @@ interface HeaderProps {
 export function Header({
   brandName,
   tagline,
-  regionDisplayName,
+  availableRegions,
+  selectedRegion,
+  onSelectRegion,
   datasetStats,
   searchInput,
   onSearchChange,
@@ -52,6 +65,7 @@ export function Header({
   onToggleShortlistFilter,
   onExportCsv,
 }: HeaderProps) {
+  const regionOptions = availableRegions.length > 0 ? availableRegions : ALL_REGION_OPTIONS;
   const isEn50 = filters.min_en === 50;
   const isConsultanciesOnly = filters.model.length === 1 && filters.model[0] === 'Konsultbolag';
   const isBrokersOnly = filters.model.length === 1 && filters.model[0] === 'Konsultmäklare';
@@ -75,9 +89,29 @@ export function Header({
               <h1 className="font-heading text-2xl font-bold tracking-[-0.02em] text-slate-900">
                 {brandName}
               </h1>
-              <span className="inline-flex items-center rounded-full border border-slate-300/80 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                {regionDisplayName || appConfig.scope.regionDisplayName}
-              </span>
+              <div className="relative inline-flex items-center">
+                <MapPin
+                  className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#0F766E]"
+                  aria-hidden="true"
+                />
+                <select
+                  aria-label="Select Swedish hub"
+                  data-testid="region-selector"
+                  value={selectedRegion}
+                  onChange={(e) => onSelectRegion(e.target.value as RegionId)}
+                  className="h-7 cursor-pointer appearance-none rounded-full border border-slate-300/80 bg-white pl-7 pr-7 text-xs font-medium text-slate-800 shadow-xs transition-colors hover:border-teal-600/60 focus:border-[#0F766E] focus:outline-none"
+                >
+                  {regionOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.displayName}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-500"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
             <p className="mt-1 max-w-[68ch] text-sm text-slate-600">{tagline}</p>
           </div>

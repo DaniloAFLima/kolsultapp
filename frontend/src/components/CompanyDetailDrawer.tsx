@@ -24,6 +24,9 @@ interface CompanyDetailDrawerProps {
   detail: CompanyDetailResponse | null;
   loading: boolean;
   error: string | null;
+  regionDisplayName: string;
+  linkedInLabel: string;
+  linkedInQuery: string;
   trustLabels: Map<TrustBadgeId, string>;
   isShortlisted: boolean;
   shortlistEntry: ShortlistEntry | undefined;
@@ -40,6 +43,9 @@ export function CompanyDetailDrawer({
   detail,
   loading,
   error,
+  regionDisplayName,
+  linkedInLabel,
+  linkedInQuery,
   trustLabels,
   isShortlisted,
   shortlistEntry,
@@ -93,12 +99,12 @@ export function CompanyDetailDrawer({
   const allabolagUrl = `https://www.allabolag.se/${orgNr}`;
   const linkedInSearchUrl = detail
     ? `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(
-        `${detail.display_name} Göteborg`
+        `${detail.display_name} ${linkedInQuery}`
       )}`
     : null;
   const linkedInRecruitersUrl = detail
     ? `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(
-        `${detail.display_name} Göteborg recruiter OR konsultchef OR talent`
+        `${detail.display_name} ${linkedInQuery} recruiter OR konsultchef OR talent`
       )}`
     : null;
 
@@ -270,7 +276,7 @@ export function CompanyDetailDrawer({
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-xs font-medium text-[#334155] hover:bg-[#F1F5F9]"
                   >
                     <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>LinkedIn Gothenburg</span>
+                    <span>LinkedIn {linkedInLabel}</span>
                   </a>
                 )}
                 {linkedInRecruitersUrl && (
@@ -396,7 +402,7 @@ export function CompanyDetailDrawer({
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-                      Platsbanken signal · Greater Gothenburg
+                      Platsbanken signal · {regionDisplayName}
                     </h3>
                     <div className="mt-1.5">
                       <EnglishMeter
@@ -547,7 +553,7 @@ export function CompanyDetailDrawer({
 
                     {displayedPostings.length === 0 ? (
                       <p className="mt-2 text-sm text-slate-600">
-                        No Greater Gothenburg Platsbanken postings in the 90-day window. Check the{' '}
+                        No {regionDisplayName} Platsbanken postings in the 90-day window. Check the{' '}
                         {detail.careers_url ? (
                           <a
                             href={detail.careers_url}

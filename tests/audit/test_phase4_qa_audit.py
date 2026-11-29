@@ -149,7 +149,7 @@ def test_almega_badges_and_false_positive_integrity() -> None:
     finally:
         conn.close()
 
-    assert len(rows) == 91
+    assert len(rows) >= 91
     for r in rows:
         if r["has_almega_kompetensforetagen"]:
             assert r["org_nr"] in kf_auth, f"Unverified KF-Auth badge on {r['org_nr']} ({r['display_name']})"
@@ -158,7 +158,7 @@ def test_almega_badges_and_false_positive_integrity() -> None:
 
         # False-positive guard: ensure no direct public-sector or OEM/hospital names leaked
         assert not re.search(
-            r"\b(kommun|västra götalandsregionen|universitet|sjukhus|volvo cars|polestar|ericsson|skf)\b",
+            r"\b(kommun|västra götalandsregionen|universitet|sjukhus|volvo cars|polestar|ericsson|skf|axis communications|siemens energy)\b",
             r["display_name"],
             re.IGNORECASE,
         ), f"Potential direct employer leaked: {r['display_name']}"

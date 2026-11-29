@@ -5,6 +5,23 @@ export type HiringSignalMode = 'platsbanken_tracked' | 'career_site_only' | 'bro
 export type HiringTrend = 'surging' | 'steady' | 'cooling' | 'inactive';
 export type DetectedLanguage = 'en' | 'sv' | 'other';
 export type SortOption = 'active_roles_desc' | 'english_ratio_desc' | 'name_asc';
+export type RegionId =
+  | 'gothenburg'
+  | 'stockholm'
+  | 'malmo_skane'
+  | 'linkoping_ostergotland'
+  | 'all';
+
+export interface RegionOption {
+  id: RegionId;
+  displayName: string;
+  shortName: string;
+  countyCode: string | null;
+  countyName: string | null;
+  linkedInLabel: string;
+  linkedInQuery: string;
+  isDefault: boolean;
+}
 
 export interface MetaResponse {
   brand: {
@@ -15,12 +32,16 @@ export interface MetaResponse {
     metaDescription: string;
   };
   scope: {
+    regionId: RegionId;
     regionDisplayName: string;
     countryCode: string;
     county: { code: string; name: string };
     primaryMunicipality: { code: string; name: string };
     metroMunicipalities: { code: string; name: string }[];
     lookbackDaysDefault: number;
+    linkedInLabel: string;
+    linkedInQuery: string;
+    availableRegions: RegionOption[];
   };
   taxonomy: {
     companyModels: {
@@ -75,6 +96,7 @@ export interface CompanyCardItem {
   logo_url: string | null;
   website_domain: string | null;
   top_municipalities: string[];
+  active_regions: string[];
   trust_badges: TrustBadgeId[];
   verticals: string[];
   seniority_profiles: string[];
@@ -139,6 +161,7 @@ export interface CompanyDetailResponse extends CompanyCardItem {
 }
 
 export interface DirectoryFiltersState {
+  region: RegionId;
   q: string;
   model: CompanyModel[];
   min_en: number | null;
