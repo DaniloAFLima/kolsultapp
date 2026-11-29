@@ -1,0 +1,57 @@
+{
+  "rebrand_test": {
+    "api_brand_name": "GothenburgRadarQA",
+    "ui_h1": "GothenburgRadarQA",
+    "document_title": "GothenburgRadarQA — Consulting & Staffing Firms in Gothenburg",
+    "residual_konsultapp_in_dom": false,
+    "passed": true,
+    "restored_brand_name": "KonsultApp"
+  },
+  "desktop": {
+    "checks": {
+      "pulse_shows_91_firms": true,
+      "first_card_above_fold": true,
+      "no_horizontal_overflow": true,
+      "en50_url_sync": true,
+      "curated_count_12": true,
+      "sweco_career_site_honest": true,
+      "ework_broker_portal_honest": true,
+      "brokers_count_4": true,
+      "browser_back_restored": true,
+      "drawer_org_nr_formatted": true,
+      "drawer_allabolag_and_linkedin": true,
+      "drawer_factual_evidence_badge": true,
+      "drawer_english_role_areas": true,
+      "drawer_english_only_toggle": true,
+      "drawer_read_in_english_link": true,
+      "drawer_closed_on_escape": true,
+      "shortlist_persisted_f5": true,
+      "methodology_modal_open_and_esc": true,
+      "empty_state_recovery": true
+    },
+    "logos": {
+      "initial_visible_img_count": 3,
+      "broken_initial": [],
+      "curated_visible_img_count": 2,
+      "broken_curated": []
+    },
+    "console_errors": [],
+    "network_errors": [],
+    "external_asset_warnings": [
+      "HTTP 404 https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://tatatechnologies.com&size=128",
+      "console: Failed to load resource: the server responded with a status of 404 () (https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=http://tatatechnologies.com&size=128)"
+    ]
+  },
+  "mobile": {
+    "checks": {
+      "mobile_filter_btn_min_44px": true,
+      "no_horizontal_overflow_directory": true,
+      "mobile_filter_drawer_show_91": true,
+      "no_horizontal_overflow_drawer": true
+    },
+    "console_errors": [],
+    "network_errors": [],
+    "external_asset_warnings": []
+  },
+  "defects": []
+}
