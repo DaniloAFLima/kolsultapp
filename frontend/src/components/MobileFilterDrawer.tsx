@@ -68,8 +68,8 @@ export function MobileFilterDrawer({
         ref={panelRef}
         className="relative z-10 flex h-full w-full max-w-sm flex-col bg-[#FFFFFF] shadow-xl"
       >
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-4">
-          <h2 className="font-heading text-base font-semibold text-[#0F172A]">
+        <div className="flex items-center justify-between border-b border-slate-200/90 bg-slate-50/80 px-5 py-4">
+          <h2 className="font-heading text-base font-semibold text-slate-900">
             Filter Directory
           </h2>
           <button
@@ -83,7 +83,7 @@ export function MobileFilterDrawer({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto py-2">{children}</div>
 
         <div className="flex items-center gap-3 border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5">
           <button

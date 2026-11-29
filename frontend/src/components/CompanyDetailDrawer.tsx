@@ -17,6 +17,7 @@ import { formatOrgNrDisplay } from '../config/appConfig';
 import type { ShortlistEntry, ShortlistStatus } from '../hooks/useShortlist';
 import { CompanyLogo } from './CompanyLogo';
 import { EnglishMeter } from './EnglishMeter';
+import { MODEL_BADGE_FALLBACK, MODEL_BADGE_STYLES } from './modelBadgeStyles';
 
 interface CompanyDetailDrawerProps {
   orgNr: string | null;
@@ -127,7 +128,7 @@ export function CompanyDetailDrawer({
         className="relative z-10 flex h-full w-full max-w-xl flex-col border-l border-[#E2E8F0] bg-[#FFFFFF] shadow-xl"
       >
         {/* Drawer Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-[#E2E8F0] px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200/90 bg-slate-50/80 px-6 py-4">
           <div className="flex items-start gap-3 min-w-0">
             {detail && (
               <CompanyLogo
@@ -140,11 +141,15 @@ export function CompanyDetailDrawer({
             )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-heading text-xl font-bold tracking-[-0.01em] text-[#0F172A]">
+                <h2 className="font-heading text-xl font-bold tracking-[-0.01em] text-slate-900">
                   {detail ? detail.display_name : 'Loading company...'}
                 </h2>
                 {detail?.company_model && (
-                  <span className="rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2 py-0.5 text-xs font-semibold text-[#334155]">
+                  <span
+                    className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${
+                      MODEL_BADGE_STYLES[detail.company_model] ?? MODEL_BADGE_FALLBACK
+                    }`}
+                  >
                     {detail.company_model}
                   </span>
                 )}
@@ -286,7 +291,7 @@ export function CompanyDetailDrawer({
               {isShortlisted && shortlistEntry && (
                 <section
                   data-testid="drawer-shortlist-panel"
-                  className="rounded-lg border border-[#99F6E4] bg-[#F0FDFA]/60 p-4"
+                  className="rounded-xl border border-teal-200 bg-teal-50/60 p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-[#115E59]">
@@ -322,11 +327,11 @@ export function CompanyDetailDrawer({
               )}
 
               {/* Summary & Verticals */}
-              <section>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+              <section className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                   Company Overview
                 </h3>
-                <p className="mt-1.5 text-sm leading-[1.6] text-[#334155]">
+                <p className="mt-1.5 text-sm leading-[1.6] text-slate-700">
                   {detail.summary_en || 'No summary extracted yet.'}
                 </p>
                 {(detail.verticals.length > 0 || detail.seniority_profiles.length > 0) && (
@@ -334,7 +339,7 @@ export function CompanyDetailDrawer({
                     {detail.verticals.map((v) => (
                       <span
                         key={v}
-                        className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#334155]"
+                        className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
                       >
                         {v}
                       </span>
@@ -342,7 +347,7 @@ export function CompanyDetailDrawer({
                     {detail.seniority_profiles.map((s) => (
                       <span
                         key={s}
-                        className="rounded-md bg-[#F1F5F9] px-2.5 py-1 text-xs font-medium text-[#475569]"
+                        className="rounded-md border border-slate-200/60 bg-slate-100/90 px-2.5 py-1 text-xs font-medium text-slate-600"
                       >
                         {s}
                       </span>
@@ -353,7 +358,7 @@ export function CompanyDetailDrawer({
 
               {/* Verified Registry Badges */}
               {detail.trust_badges.length > 0 && (
-                <section className="rounded-lg border border-[#99F6E4] bg-[#F0FDFA] p-4">
+                <section className="rounded-xl border border-teal-200 bg-teal-50/70 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       {detail.trust_badges.map((b) => (
@@ -387,10 +392,10 @@ export function CompanyDetailDrawer({
               )}
 
               {/* Platsbanken Language, Municipalities & Role Areas */}
-              <section className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3">
+              <section className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                       Platsbanken signal · Greater Gothenburg
                     </h3>
                     <div className="mt-1.5">
@@ -424,8 +429,8 @@ export function CompanyDetailDrawer({
                 </div>
 
                 {detail.municipality_breakdown.length > 0 && (
-                  <div className="border-t border-[#E2E8F0] pt-2.5 text-xs text-[#334155]">
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#475569]">
+                  <div className="border-t border-slate-200/80 pt-2.5 text-xs text-slate-700">
+                    <span className="inline-flex items-center gap-1 font-semibold text-slate-600">
                       <MapPin className="h-3 w-3" aria-hidden="true" />
                       90d Municipalities:
                     </span>{' '}
@@ -438,15 +443,15 @@ export function CompanyDetailDrawer({
                 )}
 
                 {detail.top_role_areas.length > 0 && (
-                  <div className="border-t border-[#E2E8F0] pt-2.5">
-                    <div className="text-xs font-semibold text-[#475569]">
+                  <div className="border-t border-slate-200/80 pt-2.5">
+                    <div className="text-xs font-semibold text-slate-600">
                       Top 90d Hiring Role Areas
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {detail.top_role_areas.map((ra) => (
                         <span
                           key={ra.label}
-                          className="tabular-nums rounded-md border border-[#E2E8F0] bg-[#FFFFFF] px-2 py-0.5 text-xs text-[#334155]"
+                          className="tabular-nums rounded-md border border-slate-200/80 bg-white px-2 py-0.5 text-xs text-slate-700"
                         >
                           {ra.label} ({ra.count})
                         </span>
@@ -458,32 +463,32 @@ export function CompanyDetailDrawer({
 
               {/* Model Rationale & Factual Evidence Provenance */}
               {(detail.model_rationale_en || detail.evidence_quotes.length > 0) && (
-                <section>
+                <section className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                       Model Classification Provenance
                     </h3>
-                    <span className="tabular-nums rounded-md bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-[#334155]">
+                    <span className="tabular-nums rounded-md border border-slate-200/80 bg-white px-2 py-0.5 text-xs font-medium text-slate-700">
                       {evidenceSummaryLabel}
                     </span>
                   </div>
                   {detail.model_rationale_en && (
-                    <p className="mt-1.5 text-sm text-[#334155]">{detail.model_rationale_en}</p>
+                    <p className="mt-1.5 text-sm text-slate-700">{detail.model_rationale_en}</p>
                   )}
                   {detail.evidence_quotes.length > 0 && (
                     <ul className="mt-2.5 space-y-2">
                       {detail.evidence_quotes.slice(0, 3).map((q, idx) => (
                         <li
                           key={idx}
-                          className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-3 text-xs text-[#334155]"
+                          className="rounded-lg border border-slate-200/80 bg-white p-3 text-xs text-slate-700 shadow-xs"
                         >
                           <div className="flex items-start gap-2">
-                            <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#475569]" aria-hidden="true" />
+                            <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-start justify-between gap-2">
                                 <p className="italic">&ldquo;{q.quote}&rdquo;</p>
                                 {q.language === 'sv' && (
-                                  <span className="shrink-0 rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#475569]">
+                                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
                                     SV
                                   </span>
                                 )}
@@ -518,9 +523,9 @@ export function CompanyDetailDrawer({
                   : detail.active_postings;
 
                 return (
-                  <section>
+                  <section className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                         Recent Platsbanken Postings ({displayedPostings.length})
                       </h3>
                       {showEnToggle && (
@@ -532,7 +537,7 @@ export function CompanyDetailDrawer({
                           className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
                             englishOnly
                               ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
-                              : 'border-[#CBD5E1] bg-[#FFFFFF] text-[#334155] hover:bg-[#F1F5F9]'
+                              : 'border-slate-300/80 bg-white text-slate-700 hover:bg-slate-100'
                           }`}
                         >
                           English only
@@ -541,7 +546,7 @@ export function CompanyDetailDrawer({
                     </div>
 
                     {displayedPostings.length === 0 ? (
-                      <p className="mt-2 text-sm text-[#475569]">
+                      <p className="mt-2 text-sm text-slate-600">
                         No Greater Gothenburg Platsbanken postings in the 90-day window. Check the{' '}
                         {detail.careers_url ? (
                           <a
@@ -558,7 +563,7 @@ export function CompanyDetailDrawer({
                         directly.
                       </p>
                     ) : (
-                      <ul className="mt-2.5 divide-y divide-[#E2E8F0] rounded-lg border border-[#E2E8F0]">
+                      <ul className="mt-2.5 divide-y divide-slate-200/80 rounded-lg border border-slate-200/80 bg-white shadow-xs">
                         {displayedPostings.map((job) => {
                           const translateUrl = `https://translate.google.com/translate?sl=sv&tl=en&u=${encodeURIComponent(
                             job.source_url

@@ -239,7 +239,7 @@ export function App() {
   const activelyHiringCount = meta?.datasetStats.activelyHiringCompanies ?? 0;
   const combinedError = metaError || listError;
 
-  const sidebarContent = (
+  const renderSidebarContent = (showHeader: boolean) => (
     <FilterSidebar
       taxonomy={taxonomy}
       filters={filters}
@@ -250,11 +250,12 @@ export function App() {
       onSetActiveOnly={setActiveOnly}
       onClearAll={clearAllFilters}
       activeFilterCount={activeFilterCount}
+      showHeader={showHeader}
     />
   );
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+    <div className="min-h-screen bg-slate-100/80 text-slate-900">
       {isRefetching && (
         <div
           className="fixed left-0 top-0 z-50 h-0.5 w-full animate-pulse bg-[#0F766E]"
@@ -287,9 +288,9 @@ export function App() {
           {/* Desktop Sticky Filter Rail */}
           <aside
             aria-label="Directory filters"
-            className="hidden w-72 shrink-0 rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] p-5 lg:sticky lg:top-4 lg:block lg:max-h-[calc(100vh-32px)] lg:overflow-y-auto"
+            className="hidden w-72 shrink-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm lg:sticky lg:top-4 lg:block lg:max-h-[calc(100vh-32px)] lg:overflow-y-auto"
           >
-            {sidebarContent}
+            {renderSidebarContent(true)}
           </aside>
 
           {/* Main Directory Stream */}
@@ -301,7 +302,7 @@ export function App() {
                 {Array.from({ length: 6 }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="min-h-[168px] animate-pulse rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] p-5"
+                    className="min-h-[168px] animate-pulse rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs"
                   >
                     <div className="h-5 w-1/3 rounded bg-[#F1F5F9]" />
                     <div className="mt-3 h-4 w-5/6 rounded bg-[#F1F5F9]" />
@@ -354,7 +355,7 @@ export function App() {
                 {listData.total_pages > 1 && (
                   <nav
                     aria-label="Pagination"
-                    className="mt-6 flex items-center justify-between border-t border-[#E2E8F0] pt-4"
+                    className="mt-6 flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs"
                   >
                     <span className="tabular-nums text-xs text-[#475569]">
                       Page {listData.page} of {listData.total_pages}
@@ -391,7 +392,7 @@ export function App() {
         onClose={() => setMobileFiltersOpen(false)}
         onReset={clearAllFilters}
       >
-        {sidebarContent}
+        {renderSidebarContent(false)}
       </MobileFilterDrawer>
 
       <MethodologyModal

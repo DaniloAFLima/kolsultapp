@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #f8fafc;
+  --bg-canvas: #f1f5f9;
   --bg-surface: #ffffff;
   --bg-subtle: #f1f5f9;
   --border-hairline: #e2e8f0;

@@ -62,15 +62,15 @@ export function ActiveFilterBar({
 
   return (
     <div className="mb-4 space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p aria-live="polite" className="tabular-nums text-sm text-[#334155]">
-          Showing <span className="font-semibold text-[#0F172A]">{totalMatching}</span> of{' '}
-          <span className="font-semibold text-[#0F172A]">{totalEligible}</span> verified firms in{' '}
+      <div className="flex flex-col gap-2 rounded-xl border border-slate-200/90 bg-white px-4 py-3 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <p aria-live="polite" className="tabular-nums text-sm text-slate-700">
+          Showing <span className="font-semibold text-slate-900">{totalMatching}</span> of{' '}
+          <span className="font-semibold text-slate-900">{totalEligible}</span> verified firms in{' '}
           {regionDisplayName}
         </p>
 
         <div className="flex items-center gap-2">
-          <label htmlFor="sort-select" className="text-xs font-medium text-[#475569]">
+          <label htmlFor="sort-select" className="text-xs font-medium text-slate-600">
             Sort by
           </label>
           <select
@@ -78,7 +78,7 @@ export function ActiveFilterBar({
             data-testid="sort-select"
             value={filters.sort}
             onChange={(e) => onChangeSort(e.target.value as SortOption)}
-            className="h-9 rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] px-3 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+            className="h-9 rounded-lg border border-slate-300/80 bg-white px-3 text-sm text-slate-900 focus:border-[#0F766E] focus:outline-none"
           >
             <option value="active_roles_desc">Most active Platsbanken signal</option>
             <option value="english_ratio_desc">Highest English-friendly %</option>

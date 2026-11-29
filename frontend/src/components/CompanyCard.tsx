@@ -1,7 +1,8 @@
 import { ArrowUpRight, Bookmark, Briefcase, Globe, MapPin, ShieldCheck } from 'lucide-react';
-import type { CompanyCardItem, CompanyModel, TrustBadgeId } from '../api/types';
+import type { CompanyCardItem, TrustBadgeId } from '../api/types';
 import { CompanyLogo } from './CompanyLogo';
 import { EnglishMeter } from './EnglishMeter';
+import { MODEL_BADGE_FALLBACK, MODEL_BADGE_STYLES } from './modelBadgeStyles';
 
 interface CompanyCardProps {
   company: CompanyCardItem;
@@ -10,13 +11,6 @@ interface CompanyCardProps {
   onToggleShortlist: (orgNr: string) => void;
   onSelectCompany: (orgNr: string, triggerEl: HTMLElement) => void;
 }
-
-const MODEL_BADGE_STYLES: Record<CompanyModel, string> = {
-  Konsultbolag: 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E40AF]',
-  Bemanning: 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]',
-  Konsultmäklare: 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]',
-  Hybrid: 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]',
-};
 
 export function CompanyCard({
   company,
@@ -27,7 +21,7 @@ export function CompanyCard({
 }: CompanyCardProps) {
   const modelStyle = company.company_model
     ? MODEL_BADGE_STYLES[company.company_model]
-    : 'bg-[#F8FAFC] border-[#CBD5E1] text-[#334155]';
+    : MODEL_BADGE_FALLBACK;
 
   const topVerticals = company.verticals.slice(0, 3);
   const extraVerticalCount = Math.max(0, company.verticals.length - 3);
@@ -54,26 +48,26 @@ export function CompanyCard({
       return (
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-2 py-0.5 text-xs font-medium text-[#166534]">
+            <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-800">
               <Briefcase className="h-3 w-3" aria-hidden="true" />
               Broker portal
             </span>
           </div>
-          <span className="text-xs text-[#475569]">Assignments via consultant hub</span>
+          <span className="text-xs text-slate-600">Assignments via consultant hub</span>
         </div>
       );
     }
 
     return (
       <div className="flex flex-col gap-0.5">
-        <span className="text-[11px] font-medium uppercase tracking-wide text-[#475569]">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
           Platsbanken signal · Greater Gothenburg
         </span>
         <div className="tabular-nums flex items-baseline gap-1.5 text-sm">
-          <span className="font-semibold text-[#0F172A]">
+          <span className="font-semibold text-slate-900">
             {company.active_gbg_roles_count} live
           </span>
-          <span className="text-xs text-[#475569]">
+          <span className="text-xs text-slate-600">
             · {company.roles_posted_90d_count} in 90d
           </span>
         </div>
@@ -84,7 +78,7 @@ export function CompanyCard({
   return (
     <article
       data-testid={`company-card-${company.org_nr}`}
-      className="rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors duration-150 hover:border-[#CBD5E1]"
+      className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all duration-150 hover:border-teal-600/50 hover:shadow-md"
     >
       {/* Slot 1: Logo + Header row (Title + Company Model + Verified Trust Badges + Shortlist) */}
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -183,7 +177,7 @@ export function CompanyCard({
       )}
 
       {/* Slots 3 & 4: English-Friendly Meter + Honest Hiring Signal */}
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-4 border-t border-[#F1F5F9] pt-3">
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200/70 bg-slate-50/80 px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-6">
           <EnglishMeter
             orgNr={company.org_nr}
@@ -198,7 +192,7 @@ export function CompanyCard({
             {company.seniority_profiles.map((s) => (
               <span
                 key={s}
-                className="rounded bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-[#334155]"
+                className="rounded-md border border-slate-200/80 bg-white px-2 py-0.5 text-xs font-medium text-slate-700"
               >
                 {s}
               </span>
@@ -208,18 +202,18 @@ export function CompanyCard({
       </div>
 
       {/* Slots 5 & 6: Top Verticals + Actions */}
-      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-[#F1F5F9] pt-3">
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 pt-1">
         <div className="flex flex-wrap items-center gap-1.5">
           {topVerticals.map((v) => (
             <span
               key={v}
-              className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 text-xs font-medium text-[#334155]"
+              className="rounded-md border border-slate-200 bg-slate-50/80 px-2 py-0.5 text-xs font-medium text-slate-700"
             >
               {v}
             </span>
           ))}
           {extraVerticalCount > 0 && (
-            <span className="tabular-nums rounded-md bg-[#F1F5F9] px-2 py-0.5 text-xs font-medium text-[#475569]">
+            <span className="tabular-nums rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
               +{extraVerticalCount} more
             </span>
           )}

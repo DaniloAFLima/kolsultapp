@@ -44,7 +44,7 @@ export function EmptyState({
   return (
     <div
       data-testid="empty-state"
-      className="rounded-[10px] border border-[#E2E8F0] bg-[#FFFFFF] px-6 py-12 text-center"
+      className="rounded-2xl border border-slate-200/90 bg-white px-6 py-12 text-center shadow-xs"
     >
       <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#F1F5F9]">
         <SearchX className="h-5 w-5 text-[#475569]" aria-hidden="true" />

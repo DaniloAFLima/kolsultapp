@@ -1,4 +1,15 @@
-import { Bookmark, Download, Info, Search, SlidersHorizontal, X } from 'lucide-react';
+import {
+  Bookmark,
+  Briefcase,
+  Building2,
+  Calendar,
+  Download,
+  Globe,
+  Info,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import type { CompanyModel, DirectoryFiltersState, DiscoverySource, MetaResponse } from '../api/types';
 import { appConfig } from '../config/appConfig';
 
@@ -51,23 +62,24 @@ export function Header({
     `inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
       active
         ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
-        : 'border-[#CBD5E1] bg-[#FFFFFF] text-[#334155] hover:bg-[#F1F5F9]'
+        : 'border-slate-300/80 bg-white text-slate-700 hover:bg-slate-100'
     }`;
 
   return (
-    <header className="border-b border-[#E2E8F0] bg-[#FFFFFF]">
-      <div className="mx-auto max-w-[1280px] px-4 py-4 sm:px-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <header className="mx-auto max-w-[1280px] px-4 pt-5 sm:px-6">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 border-t-4 border-t-teal-700 bg-white shadow-sm">
+        {/* Top Brand Band */}
+        <div className="flex flex-col gap-3 border-b border-slate-200/80 bg-slate-50/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="font-heading text-2xl font-bold tracking-[-0.02em] text-[#0F172A]">
+              <h1 className="font-heading text-2xl font-bold tracking-[-0.02em] text-slate-900">
                 {brandName}
               </h1>
-              <span className="inline-flex items-center rounded-full border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-0.5 text-xs font-medium text-[#334155]">
+              <span className="inline-flex items-center rounded-full border border-slate-300/80 bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700">
                 {regionDisplayName || appConfig.scope.regionDisplayName}
               </span>
             </div>
-            <p className="mt-1 max-w-[68ch] text-sm text-[#475569]">{tagline}</p>
+            <p className="mt-1 max-w-[68ch] text-sm text-slate-600">{tagline}</p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -75,7 +87,7 @@ export function Header({
               type="button"
               onClick={onOpenMethodology}
               data-testid="methodology-trigger"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-medium text-[#334155] transition-colors hover:border-[#CBD5E1] hover:bg-[#F1F5F9]"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-300/80 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100"
             >
               <Info className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
               <span>Methodology</span>
@@ -85,7 +97,7 @@ export function Header({
               type="button"
               onClick={onOpenMobileFilters}
               data-testid="mobile-filters-trigger"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] px-4 text-sm font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9] lg:hidden"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-300/80 bg-white px-4 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-100 lg:hidden"
             >
               <SlidersHorizontal className="h-4 w-4 text-[#0F766E]" />
               <span>Filters</span>
@@ -98,128 +110,152 @@ export function Header({
           </div>
         </div>
 
-        {/* Search Input */}
-        <div className="mt-3 relative">
-          <Search
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#475569]"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(e) => onSearchChange(e.target.value)}
-            data-testid="search-input"
-            aria-label="Search consulting, staffing, or broker firms"
-            placeholder="Search company, org.nr, tech stack, or industry (e.g. Embedded, Sweco, Ework, Automotive)..."
-            className="h-11 w-full rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] pl-10 pr-10 text-sm text-[#0F172A] placeholder:text-[#475569] focus:border-[#0F766E] focus:outline-none"
-          />
-          {searchInput && (
-            <button
-              type="button"
-              onClick={() => onSearchChange('')}
-              aria-label="Clear search query"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-
-        {/* Quick Filter Chips + Shortlist Export */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" aria-label="Quick filters">
-            <button
-              type="button"
-              onClick={() => onToggleQuickMinEn(50)}
-              data-testid="quick-chip-en50"
-              className={chipClass(isEn50)}
-            >
-              English 50%+
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleQuickModel('Konsultbolag')}
-              data-testid="quick-chip-consultancies"
-              className={chipClass(isConsultanciesOnly)}
-            >
-              Consultancies only
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleQuickModel('Konsultmäklare')}
-              data-testid="quick-chip-brokers"
-              className={chipClass(isBrokersOnly)}
-            >
-              Brokers (Mäklare)
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleQuickSource('curated_flagship')}
-              data-testid="quick-chip-curated"
-              className={chipClass(isCuratedOnly)}
-            >
-              Career-site / Curated
-            </button>
-            <button
-              type="button"
-              onClick={onToggleShortlistFilter}
-              data-testid="quick-chip-shortlist"
-              className={chipClass(isShortlistActive)}
-            >
-              <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="tabular-nums">My Shortlist ({shortlistCount})</span>
-            </button>
-          </div>
-
-          {isShortlistActive && canExportCsv && (
-            <button
-              type="button"
-              onClick={onExportCsv}
-              data-testid="export-shortlist-csv"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-1 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9]"
-            >
-              <Download className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
-              <span>Export CSV</span>
-            </button>
-          )}
-        </div>
-
-        {/* Live Market Pulse Strip (strictly from /api/v1/meta) */}
-        {datasetStats && (
-          <div
-            data-testid="market-pulse-strip"
-            className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#F1F5F9] pt-2.5 text-xs text-[#475569]"
-          >
-            <span className="tabular-nums">
-              <strong className="font-semibold text-[#0F172A]">
-                {datasetStats.totalEligibleCompanies}
-              </strong>{' '}
-              verified firms
-            </span>
-            <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-            <span className="tabular-nums">
-              <strong className="font-semibold text-[#0F172A]">
-                {datasetStats.totalActiveVgrRoles}
-              </strong>{' '}
-              live Platsbanken roles
-            </span>
-            <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-            <span className="tabular-nums">
-              <strong className="font-semibold text-[#0F172A]">
-                {datasetStats.englishFriendly50PlusCompanies}
-              </strong>{' '}
-              firms ≥50% EN hiring
-            </span>
-            {datasetStats.lastUpdatedAt && (
-              <>
-                <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                <span className="tabular-nums">
-                  Last synced {datasetStats.lastUpdatedAt.slice(0, 10)}
-                </span>
-              </>
+        {/* Search, Quick Chips & Market Pulse KPIs */}
+        <div className="px-5 py-4 sm:px-6">
+          {/* Search Input */}
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => onSearchChange(e.target.value)}
+              data-testid="search-input"
+              aria-label="Search consulting, staffing, or broker firms"
+              placeholder="Search company, org.nr, tech stack, or industry (e.g. Embedded, Sweco, Ework, Automotive)..."
+              className="h-11 w-full rounded-lg border border-slate-300/80 bg-white pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:outline-none"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                aria-label="Clear search query"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
             )}
           </div>
-        )}
+
+          {/* Quick Filter Chips + Shortlist Export */}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Quick filters">
+              <button
+                type="button"
+                onClick={() => onToggleQuickMinEn(50)}
+                data-testid="quick-chip-en50"
+                className={chipClass(isEn50)}
+              >
+                English 50%+
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleQuickModel('Konsultbolag')}
+                data-testid="quick-chip-consultancies"
+                className={chipClass(isConsultanciesOnly)}
+              >
+                Consultancies only
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleQuickModel('Konsultmäklare')}
+                data-testid="quick-chip-brokers"
+                className={chipClass(isBrokersOnly)}
+              >
+                Brokers (Mäklare)
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleQuickSource('curated_flagship')}
+                data-testid="quick-chip-curated"
+                className={chipClass(isCuratedOnly)}
+              >
+                Career-site / Curated
+              </button>
+              <button
+                type="button"
+                onClick={onToggleShortlistFilter}
+                data-testid="quick-chip-shortlist"
+                className={chipClass(isShortlistActive)}
+              >
+                <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="tabular-nums">My Shortlist ({shortlistCount})</span>
+              </button>
+            </div>
+
+            {isShortlistActive && canExportCsv && (
+              <button
+                type="button"
+                onClick={onExportCsv}
+                data-testid="export-shortlist-csv"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300/80 bg-white px-3 py-1 text-xs font-medium text-slate-900 transition-colors hover:bg-slate-100"
+              >
+                <Download className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
+                <span>Export CSV</span>
+              </button>
+            )}
+          </div>
+
+          {/* Live Market Pulse KPIs (strictly from /api/v1/meta) */}
+          {datasetStats && (
+            <div
+              data-testid="market-pulse-strip"
+              className="mt-3.5 grid grid-cols-2 gap-2.5 lg:grid-cols-4"
+            >
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 text-xs text-slate-600">
+                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+                  <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <span className="tabular-nums leading-snug">
+                  <strong className="font-semibold text-slate-900">
+                    {datasetStats.totalEligibleCompanies}
+                  </strong>{' '}
+                  verified firms
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 text-xs text-slate-600">
+                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
+                  <Briefcase className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <span className="tabular-nums leading-snug">
+                  <strong className="font-semibold text-slate-900">
+                    {datasetStats.totalActiveVgrRoles}
+                  </strong>{' '}
+                  live Platsbanken roles
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 text-xs text-slate-600">
+                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <span className="tabular-nums leading-snug">
+                  <strong className="font-semibold text-slate-900">
+                    {datasetStats.englishFriendly50PlusCompanies}
+                  </strong>{' '}
+                  firms ≥50% EN hiring
+                </span>
+              </div>
+
+              {datasetStats.lastUpdatedAt && (
+                <div className="flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/60 px-3 py-2 text-xs text-slate-600">
+                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-200/70 text-slate-600">
+                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <span className="tabular-nums leading-snug">
+                    Last synced{' '}
+                    <strong className="font-semibold text-slate-900">
+                      {datasetStats.lastUpdatedAt.slice(0, 10)}
+                    </strong>
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

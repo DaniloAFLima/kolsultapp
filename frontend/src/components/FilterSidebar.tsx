@@ -20,6 +20,7 @@ interface FilterSidebarProps {
   onSetActiveOnly: (val: boolean) => void;
   onClearAll: () => void;
   activeFilterCount: number;
+  showHeader?: boolean;
 }
 
 const EN_THRESHOLDS: { label: string; value: number | null }[] = [
@@ -39,6 +40,7 @@ export function FilterSidebar({
   onSetActiveOnly,
   onClearAll,
   activeFilterCount,
+  showHeader = true,
 }: FilterSidebarProps) {
   const countMap = (list: { value: string; count: number }[] | undefined) => {
     const map = new Map<string, number>();
@@ -54,248 +56,252 @@ export function FilterSidebar({
   const trustCounts = countMap(facets?.trust_badges);
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
-        <h2 className="font-heading text-sm font-semibold uppercase tracking-wider text-[#334155]">
-          Filters
-        </h2>
-        {activeFilterCount > 0 && (
-          <button
-            type="button"
-            onClick={onClearAll}
-            className="text-xs font-medium text-[#0F766E] hover:text-[#115E59] hover:underline"
-          >
-            Reset all
-          </button>
-        )}
-      </div>
+    <div>
+      {showHeader && (
+        <div className="flex items-center justify-between border-b border-slate-200/90 bg-slate-50/90 px-5 py-3.5">
+          <h2 className="font-heading text-xs font-semibold uppercase tracking-wider text-slate-700">
+            Filters
+          </h2>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={onClearAll}
+              className="text-xs font-medium text-[#0F766E] hover:text-[#115E59] hover:underline"
+            >
+              Reset all
+            </button>
+          )}
+        </div>
+      )}
 
-      {/* 1. Company Model */}
-      <section aria-labelledby="filter-heading-model">
-        <h3 id="filter-heading-model" className="text-sm font-semibold text-[#0F172A]">
-          Swedish Market Model
-        </h3>
-        <div className="mt-2.5 space-y-2">
-          {taxonomy.companyModels.map((m) => {
-            const checked = filters.model.includes(m.id as CompanyModel);
-            const count = modelCounts.get(m.id) ?? 0;
-            const disabled = !checked && count === 0 && facets !== null;
-            return (
-              <label
-                key={m.id}
-                title={m.description}
-                className={`flex items-start justify-between gap-2 rounded-md px-1.5 py-1 text-sm transition-colors ${
-                  disabled
-                    ? 'cursor-not-allowed opacity-50'
-                    : 'cursor-pointer hover:bg-[#F1F5F9]'
-                }`}
-              >
-                <span className="flex items-start gap-2.5 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled}
-                    aria-disabled={disabled}
-                    data-testid={`filter-model-${m.id}`}
-                    onChange={() => onToggleArray('model', m.id as CompanyModel)}
-                    className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] text-[#0F766E] accent-[#0F766E]"
-                  />
-                  <span className="min-w-0">
-                    <span className="block font-medium text-[#0F172A]">{m.labelSv}</span>
-                    <span className="block text-xs text-[#475569]">{m.labelEn}</span>
+      <div className="divide-y divide-slate-200/80 px-5 py-2">
+        {/* 1. Company Model */}
+        <section aria-labelledby="filter-heading-model" className="py-3.5 first:pt-2.5">
+          <h3 id="filter-heading-model" className="text-sm font-semibold text-slate-900">
+            Swedish Market Model
+          </h3>
+          <div className="mt-2.5 space-y-2">
+            {taxonomy.companyModels.map((m) => {
+              const checked = filters.model.includes(m.id as CompanyModel);
+              const count = modelCounts.get(m.id) ?? 0;
+              const disabled = !checked && count === 0 && facets !== null;
+              return (
+                <label
+                  key={m.id}
+                  title={m.description}
+                  className={`flex items-start justify-between gap-2 rounded-md px-1.5 py-1 text-sm transition-colors ${
+                    disabled
+                      ? 'cursor-not-allowed opacity-50'
+                      : 'cursor-pointer hover:bg-slate-100/80'
+                  }`}
+                >
+                  <span className="flex items-start gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      aria-disabled={disabled}
+                      data-testid={`filter-model-${m.id}`}
+                      onChange={() => onToggleArray('model', m.id as CompanyModel)}
+                      className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] text-[#0F766E] accent-[#0F766E]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block font-medium text-slate-900">{m.labelSv}</span>
+                      <span className="block text-xs text-slate-600">{m.labelEn}</span>
+                    </span>
                   </span>
-                </span>
-                <span className="tabular-nums shrink-0 text-xs font-medium text-[#475569]">
-                  {count}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </section>
+                  <span className="tabular-nums shrink-0 text-xs font-medium text-slate-500">
+                    {count}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
 
-      {/* 2. English-Friendly Ratio */}
-      <section aria-labelledby="filter-heading-en" className="border-t border-[#E2E8F0] pt-4">
-        <h3 id="filter-heading-en" className="text-sm font-semibold text-[#0F766E]">
-          <span className="text-[#0F172A]">English-Friendly Hiring</span>
-        </h3>
-        <p className="mt-0.5 text-xs text-[#475569]">
-          Share of 90d Platsbanken postings in English
-        </p>
-        <div className="mt-2.5 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Minimum English ad ratio">
-          {EN_THRESHOLDS.map((opt) => {
-            const active = filters.min_en === opt.value;
-            return (
-              <button
-                key={opt.label}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                data-testid={`filter-min-en-${opt.value ?? 'any'}`}
-                onClick={() => onSetMinEn(opt.value)}
-                className={`tabular-nums rounded-md border px-2 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
-                    : 'border-[#CBD5E1] bg-[#FFFFFF] text-[#334155] hover:bg-[#F1F5F9]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+        {/* 2. English-Friendly Ratio */}
+        <section aria-labelledby="filter-heading-en" className="py-3.5">
+          <h3 id="filter-heading-en" className="text-sm font-semibold text-slate-900">
+            English-Friendly Hiring
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Share of 90d Platsbanken postings in English
+          </p>
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Minimum English ad ratio">
+            {EN_THRESHOLDS.map((opt) => {
+              const active = filters.min_en === opt.value;
+              return (
+                <button
+                  key={opt.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-testid={`filter-min-en-${opt.value ?? 'any'}`}
+                  onClick={() => onSetMinEn(opt.value)}
+                  className={`tabular-nums rounded-md border px-2 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
+                      : 'border-slate-300/80 bg-white text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-      {/* 3. Platsbanken Live Hiring Signal */}
-      <section aria-labelledby="filter-heading-active" className="border-t border-[#E2E8F0] pt-4">
-        <label className="flex cursor-pointer items-start justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-[#F1F5F9]">
-          <span className="flex items-start gap-2.5">
-            <input
-              type="checkbox"
-              checked={filters.active}
-              data-testid="filter-active-only"
-              onChange={(e) => onSetActiveOnly(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] accent-[#0F766E]"
-            />
-            <span>
-              <span id="filter-heading-active" className="block text-sm font-medium text-[#0F172A]">
-                Live on Platsbanken now
-              </span>
-              <span className="block text-xs text-[#475569]">
-                Excludes career-site &amp; broker-portal only firms
+        {/* 3. Platsbanken Live Hiring Signal */}
+        <section aria-labelledby="filter-heading-active" className="py-3.5">
+          <label className="flex cursor-pointer items-start justify-between gap-2 rounded-md px-1.5 py-1 hover:bg-slate-100/80">
+            <span className="flex items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={filters.active}
+                data-testid="filter-active-only"
+                onChange={(e) => onSetActiveOnly(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] accent-[#0F766E]"
+              />
+              <span>
+                <span id="filter-heading-active" className="block text-sm font-medium text-slate-900">
+                  Live on Platsbanken now
+                </span>
+                <span className="block text-xs text-slate-600">
+                  Excludes career-site &amp; broker-portal only firms
+                </span>
               </span>
             </span>
-          </span>
-          <span className="tabular-nums text-xs font-medium text-[#475569]">
-            {activelyHiringCount}
-          </span>
-        </label>
-      </section>
+            <span className="tabular-nums text-xs font-medium text-slate-500">
+              {activelyHiringCount}
+            </span>
+          </label>
+        </section>
 
-      {/* 4. Industry Verticals */}
-      <section aria-labelledby="filter-heading-verticals" className="border-t border-[#E2E8F0] pt-4">
-        <h3 id="filter-heading-verticals" className="text-sm font-semibold text-[#0F172A]">
-          Industry Verticals
-        </h3>
-        <div className="mt-2.5 space-y-1.5">
-          {taxonomy.verticals.map((v) => {
-            const checked = filters.vertical.includes(v);
-            const count = verticalCounts.get(v) ?? 0;
-            const disabled = !checked && count === 0 && facets !== null;
-            return (
-              <label
-                key={v}
-                className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-sm ${
-                  disabled
-                    ? 'cursor-not-allowed opacity-50'
-                    : 'cursor-pointer hover:bg-[#F1F5F9]'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled}
-                    aria-disabled={disabled}
-                    data-testid={`filter-vertical-${v}`}
-                    onChange={() => onToggleArray('vertical', v)}
-                    className="h-4 w-4 rounded border-[#CBD5E1] accent-[#0F766E]"
-                  />
-                  <span className="truncate text-[#334155]">{v}</span>
-                </span>
-                <span className="tabular-nums shrink-0 text-xs font-medium text-[#475569]">
-                  {count}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </section>
+        {/* 4. Industry Verticals */}
+        <section aria-labelledby="filter-heading-verticals" className="py-3.5">
+          <h3 id="filter-heading-verticals" className="text-sm font-semibold text-slate-900">
+            Industry Verticals
+          </h3>
+          <div className="mt-2.5 space-y-1.5">
+            {taxonomy.verticals.map((v) => {
+              const checked = filters.vertical.includes(v);
+              const count = verticalCounts.get(v) ?? 0;
+              const disabled = !checked && count === 0 && facets !== null;
+              return (
+                <label
+                  key={v}
+                  className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-sm ${
+                    disabled
+                      ? 'cursor-not-allowed opacity-50'
+                      : 'cursor-pointer hover:bg-slate-100/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      aria-disabled={disabled}
+                      data-testid={`filter-vertical-${v}`}
+                      onChange={() => onToggleArray('vertical', v)}
+                      className="h-4 w-4 rounded border-[#CBD5E1] accent-[#0F766E]"
+                    />
+                    <span className="truncate text-slate-700">{v}</span>
+                  </span>
+                  <span className="tabular-nums shrink-0 text-xs font-medium text-slate-500">
+                    {count}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
 
-      {/* 5. Typical Seniority */}
-      <section aria-labelledby="filter-heading-seniority" className="border-t border-[#E2E8F0] pt-4">
-        <h3 id="filter-heading-seniority" className="text-sm font-semibold text-[#0F766E]">
-          <span className="text-[#0F172A]">Typical Seniority</span>
-        </h3>
-        <div className="mt-2.5 space-y-1.5">
-          {taxonomy.seniorityProfiles.map((s) => {
-            const checked = filters.seniority.includes(s);
-            const count = seniorityCounts.get(s) ?? 0;
-            const disabled = !checked && count === 0 && facets !== null;
-            return (
-              <label
-                key={s}
-                className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-sm ${
-                  disabled
-                    ? 'cursor-not-allowed opacity-50'
-                    : 'cursor-pointer hover:bg-[#F1F5F9]'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled}
-                    aria-disabled={disabled}
-                    data-testid={`filter-seniority-${s}`}
-                    onChange={() => onToggleArray('seniority', s)}
-                    className="h-4 w-4 rounded border-[#CBD5E1] accent-[#0F766E]"
-                  />
-                  <span className="truncate text-[#334155]">{s}</span>
-                </span>
-                <span className="tabular-nums shrink-0 text-xs font-medium text-[#475569]">
-                  {count}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </section>
+        {/* 5. Typical Seniority */}
+        <section aria-labelledby="filter-heading-seniority" className="py-3.5">
+          <h3 id="filter-heading-seniority" className="text-sm font-semibold text-slate-900">
+            Typical Seniority
+          </h3>
+          <div className="mt-2.5 space-y-1.5">
+            {taxonomy.seniorityProfiles.map((s) => {
+              const checked = filters.seniority.includes(s);
+              const count = seniorityCounts.get(s) ?? 0;
+              const disabled = !checked && count === 0 && facets !== null;
+              return (
+                <label
+                  key={s}
+                  className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-sm ${
+                    disabled
+                      ? 'cursor-not-allowed opacity-50'
+                      : 'cursor-pointer hover:bg-slate-100/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      aria-disabled={disabled}
+                      data-testid={`filter-seniority-${s}`}
+                      onChange={() => onToggleArray('seniority', s)}
+                      className="h-4 w-4 rounded border-[#CBD5E1] accent-[#0F766E]"
+                    />
+                    <span className="truncate text-slate-700">{s}</span>
+                  </span>
+                  <span className="tabular-nums shrink-0 text-xs font-medium text-slate-500">
+                    {count}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
 
-      {/* 6. Verified Trust & Collective Agreements */}
-      <section aria-labelledby="filter-heading-trust" className="border-t border-[#E2E8F0] pt-4">
-        <h3 id="filter-heading-trust" className="flex items-center gap-1.5 text-sm font-semibold text-[#0F172A]">
-          <ShieldCheck className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-          <span>Verified Registry Badges</span>
-        </h3>
-        <p className="mt-0.5 text-xs text-[#475569]">
-          Almega &amp; collective agreement records
-        </p>
-        <div className="mt-2.5 space-y-1.5">
-          {taxonomy.trustBadges.map((t) => {
-            const checked = filters.trust.includes(t.id as TrustBadgeId);
-            const count = trustCounts.get(t.id) ?? 0;
-            const disabled = !checked && count === 0 && facets !== null;
-            return (
-              <label
-                key={t.id}
-                title={t.description}
-                className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-sm ${
-                  disabled
-                    ? 'cursor-not-allowed opacity-50'
-                    : 'cursor-pointer hover:bg-[#F1F5F9]'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={disabled}
-                    aria-disabled={disabled}
-                    data-testid={`filter-trust-${t.id}`}
-                    onChange={() => onToggleArray('trust', t.id as TrustBadgeId)}
-                    className="h-4 w-4 rounded border-[#CBD5E1] accent-[#0F766E]"
-                  />
-                  <span className="truncate text-[#334155]">{t.label}</span>
-                </span>
-                <span className="tabular-nums shrink-0 text-xs font-medium text-[#475569]">
-                  {count}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </section>
+        {/* 6. Verified Trust & Collective Agreements */}
+        <section aria-labelledby="filter-heading-trust" className="py-3.5 last:pb-3">
+          <h3 id="filter-heading-trust" className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            <ShieldCheck className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+            <span>Verified Registry Badges</span>
+          </h3>
+          <p className="mt-0.5 text-xs text-slate-600">
+            Almega &amp; collective agreement records
+          </p>
+          <div className="mt-2.5 space-y-1.5">
+            {taxonomy.trustBadges.map((t) => {
+              const checked = filters.trust.includes(t.id as TrustBadgeId);
+              const count = trustCounts.get(t.id) ?? 0;
+              const disabled = !checked && count === 0 && facets !== null;
+              return (
+                <label
+                  key={t.id}
+                  title={t.description}
+                  className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-sm ${
+                    disabled
+                      ? 'cursor-not-allowed opacity-50'
+                      : 'cursor-pointer hover:bg-slate-100/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      aria-disabled={disabled}
+                      data-testid={`filter-trust-${t.id}`}
+                      onChange={() => onToggleArray('trust', t.id as TrustBadgeId)}
+                      className="h-4 w-4 rounded border-[#CBD5E1] accent-[#0F766E]"
+                    />
+                    <span className="truncate text-slate-700">{t.label}</span>
+                  </span>
+                  <span className="tabular-nums shrink-0 text-xs font-medium text-slate-500">
+                    {count}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
