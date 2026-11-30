@@ -9,8 +9,56 @@ from typing import Any
 
 from app.etl.registries import RegistryMatch
 
-# Public sector Swedish org_nr prefixes (stat, kommun, region, församling/kyrka)
-PUBLIC_SECTOR_PREFIXES = ("202100", "212000", "232100", "252000", "262000")
+# Public sector Swedish org_nr 3-digit SCB prefixes (state, municipalities, federations, regions, parishes)
+PUBLIC_SECTOR_PREFIXES = ("202", "212", "222", "232", "252", "262")
+
+# Comprehensive Swedish public-sector & municipal/state entity name exclusion pattern
+PUBLIC_SECTOR_NAME_RE = re.compile(
+    r"(\b[a-zåäö-]*kommun\w*\b|\bstad\b|\bregion\s+(stockholm|skåne|västra\s+götaland|östergötland|"
+    r"halland|uppsala|kronoberg|kalmar|blekinge|gotland|dalarna|gävleborg|västernorrland|jämtland|"
+    r"västerbotten|norrbotten|värmland|örebro|västmanland|sörmland|jönköping)\b|"
+    r"\bvästra\s+götalandsregionen\b|\bstockholms\s+läns\b|\bgöteborgs\s+stads\b|"
+    r"\blandsting\w*\b|\bkommunförbund\w*\b|\buniversitet\w*\b|\bhögskol\w*\b|"
+    r"\bchalmers\b|\bkth\b|\bkarolinska\b|\bmyndighet\w*\b|\b[a-zåäö]+myndigheten\b|"
+    r"\b[a-zåäö]+verket\b|\b[a-zåäö]+styrelsen\b|\b[a-zåäö]+inspektionen\b|\b[a-zåäö]+nämnden\b|"
+    r"\bförsvarsmakten\b|\bpolismyndigheten\b|\btrafikverket\b|\bskatteverket\b|\barbetsförmedlingen\b|"
+    r"\bförsäkringskassan\b|\bmigrationsverket\b|\bkriminalvården\b|\bkronofogden\b|\btullverket\b|"
+    r"\bkustbevakningen\b|\bbolagsverket\b|\blantmäteriet\b|\bnaturvårdsverket\b|\benergimyndigheten\b|"
+    r"\blänsstyrelsen\b|\bdomstolsverket\b|\briksdagen\b|\bregeringskansliet\b|\bfolkhälsomyndigheten\b|"
+    r"\bsocialstyrelsen\b|\blivsmedelsverket\b|\bläkemedelsverket\b|\bskolverket\b|\bcsn\b|\bvinnova\b|"
+    r"\bsmhi\b|\bsvenska\s+kraftnät\b|\bsvenska\s+kyrkan\b|\bförsamling\w*\b|\bpastorat\w*\b|"
+    r"\bstiftelsen\b|\bsjukhus\w*\b|\blasarett\w*\b|\bvårdcentral\w*\b|\bfolktandvården\b|"
+    r"\bförskol\w*\b|\bgymnasium\b|\bgrundskol\w*\b|\bkomvux\b|\bstadsmission\w*\b|"
+    r"\bvästtrafik\b|\bskånetrafiken\b|\böstgötatrafiken\b|\bstorstockholms\s+lokaltrafik\b|"
+    r"\bgöteborgs\s+spårvägar\b|\bgöteborg\s+energi\b|\bstockholm\s+exergi\b|\btekniska\s+verken\b|"
+    r"\btillväxt\s+botkyrka\b|\bhyresbostäder\s+i\s+norrköping\b|\bsamhall\b|\binfranord\b|"
+    r"\brise\s+research\s+institutes\b|\bvattenfall\b|\bsvevia\b)",
+    re.IGNORECASE,
+)
+
+# Recruiting, staffing, and IT/management consultancy names filtered strictly from Direct Employers
+DIRECT_EXCLUDED_AGENCY_NAME_RE = re.compile(
+    r"\b(consultancy|recruit\w*|jobway|jobbakuten|jobnet|snabb\s+jobb|hirely|employant|oddwork|xamera|"
+    r"jerrie|eyes4work|standby\s+workteam|the\s+we\s+select|via\s+talent|your\s+talent|"
+    r"professional\s+search|as&b\s+executive|nexer|castra|cognizant|hcl\s+technologies|"
+    r"fellowmind|canea|ants\s+akademiskt|talangbron|addilon|comatec|qrios|infinity\s+human\s+resources)\b",
+    re.IGNORECASE,
+)
+
+# Non-tech K-12/tutoring, private healthcare/elder-care clinics, gyms, and field-sales/telemarketing firms
+DIRECT_EXCLUDED_NON_TARGET_SECTOR_RE = re.compile(
+    r"\b(allakando|academedia|teknikakademin|capio|attendo|forenede\s+care|"
+    r"nordic\s+netmedia|intensogruppen|telemarketing|sales\s+tm|eccoci|"
+    r"fitness\s+24seven|sportlife\s+m\s+w|svenska\s+däckgruppen)\b",
+    re.IGNORECASE,
+)
+
+# Consumer retail store / restaurant / fast-food direct chains excluded unless tech/engineering heavy
+RETAIL_HOSPITALITY_DIRECT_RE = re.compile(
+    r"\b(restaurang|hotell|hotel|bageri|café|kafé|ica\b|coop\b|willys|hemköp|lidl|"
+    r"espresso\s+house|max\s+burgers|mcdonald|burger\s+king|systembolaget)\b",
+    re.IGNORECASE,
+)
 
 # Persona-aligned JobTech `occupation_field.label` sets for Tech, Data, Engineering, Industrial & Ops/Management
 TECH_ENG_OCCUPATION_FIELDS: frozenset[str] = frozenset(
@@ -165,6 +213,15 @@ class HeuristicEvaluation:
     signals: list[str] = field(default_factory=list)
 
 
+def is_public_sector_employer(org_nr: str, name: str) -> tuple[bool, str | None]:
+    """Return `(True, reason)` if an employer belongs to the Swedish public sector."""
+    if org_nr.startswith(PUBLIC_SECTOR_PREFIXES):
+        return True, "public_sector_org_nr_prefix"
+    if PUBLIC_SECTOR_NAME_RE.search(name):
+        return True, "public_sector_name_match"
+    return False, None
+
+
 def evaluate_employer_candidate(
     org_nr: str,
     name: str,
@@ -176,14 +233,15 @@ def evaluate_employer_candidate(
     """Evaluate whether an employer is a persona-aligned consulting/staffing/broker candidate."""
     signals: list[str] = []
 
-    if org_nr.startswith(PUBLIC_SECTOR_PREFIXES):
+    is_public, pub_reason = is_public_sector_employer(org_nr, name)
+    if is_public:
         return HeuristicEvaluation(
             is_candidate=False,
             is_recall_candidate=False,
             eligibility_status="excluded_direct_employer",
-            exclusion_reason="public_sector_org_nr_prefix",
+            exclusion_reason=pub_reason,
             suspected_model=None,
-            signals=[f"public_prefix:{org_nr[:6]}"],
+            signals=[pub_reason or "public_sector"],
         )
 
     in_kf_auth = bool(registry_match and registry_match.has_almega_kompetensforetagen)
@@ -368,4 +426,180 @@ def evaluate_employer_candidate(
         ops_biz_ads=ops_biz_ads,
         target_ads=target_ads,
         signals=signals,
+    )
+
+
+def evaluate_direct_employer_candidate(
+    org_nr: str,
+    name: str,
+    ads: Sequence[dict[str, Any]],
+    registry_match: RegistryMatch | None = None,
+    *,
+    live_ads_count: int = 0,
+    min_live_ads: int = 1,
+) -> HeuristicEvaluation:
+    """Evaluate whether a private end-client employer qualifies as a high-signal Direct Employer."""
+    is_public, pub_reason = is_public_sector_employer(org_nr, name)
+    if is_public:
+        return HeuristicEvaluation(
+            is_candidate=False,
+            is_recall_candidate=False,
+            eligibility_status="excluded_direct_employer",
+            exclusion_reason=pub_reason,
+            suspected_model=None,
+            signals=[pub_reason or "public_sector"],
+        )
+
+    if live_ads_count < min_live_ads:
+        return HeuristicEvaluation(
+            is_candidate=False,
+            is_recall_candidate=False,
+            eligibility_status="excluded_out_of_scope",
+            exclusion_reason="below_direct_min_live_ads",
+            suspected_model=None,
+            signals=[f"live={live_ads_count}"],
+        )
+
+    # Exclude consultancies, staffing agencies, and brokers from Direct Employers
+    if registry_match and (
+        registry_match.has_almega_kompetensforetagen
+        or registry_match.is_kf_member
+        or registry_match.has_innovationsforetagen
+    ):
+        return HeuristicEvaluation(
+            is_candidate=False,
+            is_recall_candidate=False,
+            eligibility_status="excluded_out_of_scope",
+            exclusion_reason="consulting_staffing_registry_member",
+            suspected_model=None,
+            signals=["almega_member"],
+        )
+
+    if (
+        NAME_KONSULT_RE.search(name)
+        or NAME_BEMANNING_RE.search(name)
+        or NAME_BROKER_RE.search(name)
+        or DIRECT_EXCLUDED_AGENCY_NAME_RE.search(name)
+    ):
+        return HeuristicEvaluation(
+            is_candidate=False,
+            is_recall_candidate=False,
+            eligibility_status="excluded_out_of_scope",
+            exclusion_reason="consulting_staffing_name",
+            suspected_model=None,
+            signals=["consulting_or_staffing_name"],
+        )
+
+    if DIRECT_EXCLUDED_NON_TARGET_SECTOR_RE.search(name):
+        return HeuristicEvaluation(
+            is_candidate=False,
+            is_recall_candidate=False,
+            eligibility_status="excluded_out_of_scope",
+            exclusion_reason="non_target_direct_sector",
+            suspected_model=None,
+            signals=["non_target_direct_sector"],
+        )
+
+    tech_eng_ads = 0
+    ops_biz_ads = 0
+    noise_ads = 0
+    blue_collar_ads = 0
+    has_any_field = False
+
+    bemanning_hits = 0
+    konsult_hits = 0
+    broker_hits = 0
+
+    for ad in ads:
+        field_label = str((ad.get("occupation_field") or {}).get("label") or "").strip()
+        if field_label:
+            has_any_field = True
+            if field_label in TECH_ENG_OCCUPATION_FIELDS:
+                tech_eng_ads += 1
+            elif field_label in OPS_INDUSTRIAL_BIZ_OCCUPATION_FIELDS:
+                ops_biz_ads += 1
+            elif field_label in EXCLUDED_NOISE_OCCUPATION_FIELDS:
+                noise_ads += 1
+            elif field_label in BLUE_COLLAR_ONLY_FIELDS:
+                blue_collar_ads += 1
+
+        raw_text = f"{ad.get('headline') or ''}\n{(ad.get('description') or {}).get('text') or ''}"
+        text = UNDANBER_RE.sub(" ", raw_text)
+        if any(p.search(text) for p in BODY_BEMANNING_PATTERNS):
+            bemanning_hits += 1
+        if any(p.search(text) for p in BODY_KONSULT_PATTERNS):
+            konsult_hits += 1
+        if any(p.search(text) for p in BODY_BROKER_PATTERNS):
+            broker_hits += 1
+
+    target_ads = tech_eng_ads + ops_biz_ads
+    n_ads = max(len(ads), 1)
+    noise_ratio = noise_ads / n_ads
+    blue_collar_ratio = blue_collar_ads / n_ads
+
+    if (
+        bemanning_hits / n_ads >= 0.45
+        or konsult_hits / n_ads >= 0.45
+        or broker_hits / n_ads >= 0.45
+    ) and not DIRECT_EMPLOYER_NAME_RE.search(name):
+        return HeuristicEvaluation(
+            is_candidate=False,
+            is_recall_candidate=False,
+            eligibility_status="excluded_out_of_scope",
+            exclusion_reason="unlisted_consulting_or_staffing_body",
+            suspected_model=None,
+            signals=["consulting_or_staffing_body"],
+        )
+
+    if (NON_TARGET_STAFFING_NAME_RE.search(name) or RETAIL_HOSPITALITY_DIRECT_RE.search(name)) and tech_eng_ads == 0:
+        return HeuristicEvaluation(
+            is_candidate=False,
+            is_recall_candidate=False,
+            eligibility_status="excluded_out_of_scope",
+            exclusion_reason="non_target_retail_hospitality_or_care",
+            suspected_model=None,
+            signals=["non_target_direct_name"],
+        )
+
+    if has_any_field:
+        if tech_eng_ads == 0 and target_ads < 4:
+            return HeuristicEvaluation(
+                is_candidate=False,
+                is_recall_candidate=False,
+                eligibility_status="excluded_out_of_scope",
+                exclusion_reason="insufficient_tech_eng_target_ads",
+                suspected_model=None,
+                signals=[f"tech_eng={tech_eng_ads}", f"target={target_ads}"],
+            )
+        if noise_ratio >= 0.65 or (noise_ratio >= 0.50 and tech_eng_ads == 0):
+            return HeuristicEvaluation(
+                is_candidate=False,
+                is_recall_candidate=False,
+                eligibility_status="excluded_out_of_scope",
+                exclusion_reason="dominated_by_non_target_occupation_field",
+                suspected_model=None,
+                signals=[f"noise_ratio={noise_ratio:.2f}"],
+            )
+        if blue_collar_ratio >= 0.60 and tech_eng_ads == 0:
+            return HeuristicEvaluation(
+                is_candidate=False,
+                is_recall_candidate=False,
+                eligibility_status="excluded_out_of_scope",
+                exclusion_reason="blue_collar_only_employer",
+                suspected_model=None,
+                signals=[f"blue_collar_ratio={blue_collar_ratio:.2f}"],
+            )
+
+    score = (tech_eng_ads * 3.0) + (ops_biz_ads * 1.2) + (live_ads_count * 2.0)
+    return HeuristicEvaluation(
+        is_candidate=True,
+        is_recall_candidate=False,
+        eligibility_status="eligible",
+        exclusion_reason=None,
+        suspected_model=None,
+        persona_score=round(score, 2),
+        tech_eng_ads=tech_eng_ads,
+        ops_biz_ads=ops_biz_ads,
+        target_ads=target_ads,
+        signals=["private_direct_employer", f"live={live_ads_count}"],
     )

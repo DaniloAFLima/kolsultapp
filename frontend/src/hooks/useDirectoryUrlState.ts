@@ -3,6 +3,7 @@ import type {
   CompanyModel,
   DirectoryFiltersState,
   DiscoverySource,
+  EmployerMode,
   RegionId,
   SortOption,
   TrustBadgeId,
@@ -45,6 +46,10 @@ function parseRegion(raw: string | null): RegionId {
   return DEFAULT_REGION_ID;
 }
 
+function parseMode(raw: string | null): EmployerMode {
+  return raw?.trim().toLowerCase() === 'direct' ? 'direct' : 'consultancies';
+}
+
 export function parseUrlState(search: string): DirectoryFiltersState {
   const params = new URLSearchParams(search);
   const pageNum = Number(params.get('page') || '1');
@@ -56,6 +61,7 @@ export function parseUrlState(search: string): DirectoryFiltersState {
 
   return {
     region: parseRegion(params.get('region')),
+    mode: parseMode(params.get('mode')),
     q: params.get('q') || '',
     model: parseCsvList(params.get('model'), VALID_MODELS) as CompanyModel[],
     min_en: parseMinEn(params.get('min_en')),
@@ -74,6 +80,7 @@ export function parseUrlState(search: string): DirectoryFiltersState {
 function buildSearchString(state: DirectoryFiltersState): string {
   const params = new URLSearchParams();
   if (state.region !== DEFAULT_REGION_ID) params.set('region', state.region);
+  if (state.mode !== 'consultancies') params.set('mode', state.mode);
   if (state.q.trim()) params.set('q', state.q.trim());
   if (state.model.length > 0) params.set('model', state.model.join(','));
   if (state.min_en !== null) params.set('min_en', String(state.min_en));
@@ -119,8 +126,10 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
 
   useEffect(() => {
     const baseTitle = formatBrandTemplate(appConfig.brand.metaTitleTemplate, brandName);
+    const modelLabelMap = new Map(appConfig.taxonomy.companyModels.map((m) => [m.id, m.labelEn]));
     const activeLabels: string[] = [
-      ...filters.model,
+      ...(filters.mode === 'direct' ? ['Direct Employers'] : []),
+      ...filters.model.map((m) => modelLabelMap.get(m) ?? m),
       ...filters.vertical,
       ...(filters.min_en ? [`${filters.min_en}%+ EN`] : []),
     ];
@@ -129,7 +138,7 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
     } else {
       document.title = baseTitle;
     }
-  }, [brandName, filters.model, filters.vertical, filters.min_en, totalMatches]);
+  }, [brandName, filters.mode, filters.model, filters.vertical, filters.min_en, totalMatches]);
 
   const updateSearchInput = useCallback(
     (value: string) => {
@@ -223,6 +232,20 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
     [filters, commitState]
   );
 
+  const setMode = useCallback(
+    (mode: EmployerMode) => {
+      commitState({
+        ...filters,
+        mode,
+        model: mode === 'direct' ? [] : filters.model,
+        source: mode === 'direct' ? null : filters.source,
+        trust: mode === 'direct' ? [] : filters.trust,
+        page: 1,
+      });
+    },
+    [filters, commitState]
+  );
+
   const clearAllFilters = useCallback(() => {
     if (debounceRef.current !== null) {
       window.clearTimeout(debounceRef.current);
@@ -230,6 +253,7 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
     setSearchInput('');
     commitState({
       region: filters.region,
+      mode: filters.mode,
       q: '',
       model: [],
       min_en: null,
@@ -243,7 +267,7 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
       page: 1,
       company: filters.company,
     });
-  }, [filters.region, filters.sort, filters.company, commitState]);
+  }, [filters.region, filters.mode, filters.sort, filters.company, commitState]);
 
   const removeSingleFilter = useCallback(
     (type: string, value?: string) => {
@@ -297,6 +321,7 @@ export function useDirectoryUrlState(brandName: string, totalMatches: number | n
     setSort,
     setPage,
     setRegion,
+    setMode,
     openCompanyDrawer,
     closeCompanyDrawer,
     clearAllFilters,

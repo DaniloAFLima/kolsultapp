@@ -33,14 +33,16 @@ def test_sqlite_pragmas_wal_and_fk(db_conn) -> None:
 
 def test_eligible_company_batch_size_30_to_110(db_conn) -> None:
     eligible_count = db_conn.execute(
-        "SELECT COUNT(*) FROM companies WHERE is_directory_eligible = 1"
+        "SELECT COUNT(*) FROM companies WHERE is_directory_eligible = 1 AND employer_type = 'consultancy'"
     ).fetchone()[0]
     gbg_count = db_conn.execute(
         """
         SELECT COUNT(*)
         FROM companies c
         JOIN company_regions cr ON cr.org_nr = c.org_nr
-        WHERE c.is_directory_eligible = 1 AND cr.region_id = 'gothenburg'
+        WHERE c.is_directory_eligible = 1
+          AND c.employer_type = 'consultancy'
+          AND cr.region_id = 'gothenburg'
         """
     ).fetchone()[0]
     assert 30 <= gbg_count <= 110, f"Expected 30-110 Gothenburg eligible firms, got {gbg_count}"

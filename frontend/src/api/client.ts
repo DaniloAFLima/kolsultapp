@@ -2,6 +2,7 @@ import type {
   CompaniesListResponse,
   CompanyDetailResponse,
   DirectoryFiltersState,
+  EmployerMode,
   MetaResponse,
   RegionId,
 } from './types';
@@ -48,8 +49,12 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function fetchMeta(region: RegionId = 'gothenburg', signal?: AbortSignal): Promise<MetaResponse> {
-  const params = new URLSearchParams({ region });
+export function fetchMeta(
+  region: RegionId = 'gothenburg',
+  mode: EmployerMode = 'consultancies',
+  signal?: AbortSignal
+): Promise<MetaResponse> {
+  const params = new URLSearchParams({ region, mode });
   return fetchJson<MetaResponse>(`${API_BASE}/meta?${params.toString()}`, signal);
 }
 
@@ -61,6 +66,7 @@ export function fetchCompanies(
 ): Promise<CompaniesListResponse> {
   const params = new URLSearchParams();
   params.set('region', filters.region);
+  params.set('mode', filters.mode);
   if (filters.q.trim()) {
     params.set('q', filters.q.trim());
   }

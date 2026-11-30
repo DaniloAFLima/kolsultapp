@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import datetime as dt
 import time
+from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 
@@ -37,6 +38,30 @@ TARGET_OCCUPATION_FIELD_IDS: tuple[tuple[str, str], ...] = (
     ("X82t_awd_Qyc", "Administration, ekonomi, juridik"),
     ("bh3H_Y3h_5eD", "Chefer och verksamhetsledare"),
 )
+
+
+def normalize_http_url(raw: Any) -> str | None:
+    """Return a stripped `http(s)://...` URL when valid, otherwise `None`."""
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    try:
+        parsed = urlparse(cleaned)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc):
+        return cleaned
+    return None
+
+
+def extract_valid_application_url(ad: Mapping[str, Any]) -> str | None:
+    """Extract `application_details.url` from a JobTech posting when it is a valid http(s) URL."""
+    app_details = ad.get("application_details")
+    if not isinstance(app_details, Mapping):
+        return None
+    return normalize_http_url(app_details.get("url"))
 
 
 def _http_get_json(

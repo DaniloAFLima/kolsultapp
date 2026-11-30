@@ -16,6 +16,7 @@ import type {
   CompanyModel,
   DirectoryFiltersState,
   DiscoverySource,
+  EmployerMode,
   MetaResponse,
   RegionId,
   RegionOption,
@@ -27,7 +28,9 @@ interface HeaderProps {
   tagline: string;
   availableRegions: RegionOption[];
   selectedRegion: RegionId;
+  selectedMode: EmployerMode;
   onSelectRegion: (region: RegionId) => void;
+  onSelectMode: (mode: EmployerMode) => void;
   datasetStats: MetaResponse['datasetStats'] | null;
   searchInput: string;
   onSearchChange: (value: string) => void;
@@ -49,7 +52,9 @@ export function Header({
   tagline,
   availableRegions,
   selectedRegion,
+  selectedMode,
   onSelectRegion,
+  onSelectMode,
   datasetStats,
   searchInput,
   onSearchChange,
@@ -66,6 +71,7 @@ export function Header({
   onExportCsv,
 }: HeaderProps) {
   const regionOptions = availableRegions.length > 0 ? availableRegions : ALL_REGION_OPTIONS;
+  const isDirectMode = selectedMode === 'direct';
   const isEn50 = filters.min_en === 50;
   const isConsultanciesOnly = filters.model.length === 1 && filters.model[0] === 'Konsultbolag';
   const isBrokersOnly = filters.model.length === 1 && filters.model[0] === 'Konsultmäklare';
@@ -144,6 +150,66 @@ export function Header({
           </div>
         </div>
 
+        {/* Two-Tab Employer Mode Switcher */}
+        <div className="border-b border-slate-200/80 bg-white px-5 py-2.5 sm:px-6">
+          <div
+            role="tablist"
+            aria-label="Employer directory mode"
+            className="inline-flex w-full rounded-xl border border-slate-200/90 bg-slate-100/80 p-1 sm:w-auto"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isDirectMode}
+              data-testid="mode-tab-consultancies"
+              onClick={() => onSelectMode('consultancies')}
+              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all sm:flex-initial ${
+                !isDirectMode
+                  ? 'bg-white text-[#0F766E] shadow-xs ring-1 ring-slate-200/80'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Consultancies &amp; Staffing</span>
+              {datasetStats && (
+                <span
+                  className={`tabular-nums rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    !isDirectMode
+                      ? 'bg-[#F0FDFA] text-[#0F766E]'
+                      : 'bg-slate-200/80 text-slate-600'
+                  }`}
+                >
+                  {datasetStats.consultancyCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isDirectMode}
+              data-testid="mode-tab-direct"
+              onClick={() => onSelectMode('direct')}
+              className={`inline-flex flex-1 items-center justify-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all sm:flex-initial ${
+                isDirectMode
+                  ? 'bg-white text-[#0F766E] shadow-xs ring-1 ring-slate-200/80'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>Direct Employers</span>
+              {datasetStats && (
+                <span
+                  className={`tabular-nums rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    isDirectMode
+                      ? 'bg-[#F0FDFA] text-[#0F766E]'
+                      : 'bg-slate-200/80 text-slate-600'
+                  }`}
+                >
+                  {datasetStats.directEmployerCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
         {/* Search, Quick Chips & Market Pulse KPIs */}
         <div className="px-5 py-4 sm:px-6">
           {/* Search Input */}
@@ -157,8 +223,16 @@ export function Header({
               value={searchInput}
               onChange={(e) => onSearchChange(e.target.value)}
               data-testid="search-input"
-              aria-label="Search consulting, staffing, or broker firms"
-              placeholder="Search company, org.nr, tech stack, or industry (e.g. Embedded, Sweco, Ework, Automotive)..."
+              aria-label={
+                isDirectMode
+                  ? 'Search direct-hiring private companies'
+                  : 'Search consulting, staffing, or broker firms'
+              }
+              placeholder={
+                isDirectMode
+                  ? 'Search direct employer, org.nr, tech stack, or industry (e.g. Volvo, Ericsson, Spotify, Automotive)...'
+                  : 'Search company, org.nr, tech stack, or industry (e.g. Embedded, Sweco, Ework, Automotive)...'
+              }
               className="h-11 w-full rounded-lg border border-slate-300/80 bg-white pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:outline-none"
             />
             {searchInput && (
@@ -184,30 +258,34 @@ export function Header({
               >
                 English 50%+
               </button>
-              <button
-                type="button"
-                onClick={() => onToggleQuickModel('Konsultbolag')}
-                data-testid="quick-chip-consultancies"
-                className={chipClass(isConsultanciesOnly)}
-              >
-                Consultancies only
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleQuickModel('Konsultmäklare')}
-                data-testid="quick-chip-brokers"
-                className={chipClass(isBrokersOnly)}
-              >
-                Brokers (Mäklare)
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleQuickSource('curated_flagship')}
-                data-testid="quick-chip-curated"
-                className={chipClass(isCuratedOnly)}
-              >
-                Career-site / Curated
-              </button>
+              {!isDirectMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onToggleQuickModel('Konsultbolag')}
+                    data-testid="quick-chip-consultancies"
+                    className={chipClass(isConsultanciesOnly)}
+                  >
+                    Consulting Firms only
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleQuickModel('Konsultmäklare')}
+                    data-testid="quick-chip-brokers"
+                    className={chipClass(isBrokersOnly)}
+                  >
+                    Consultant Brokers
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleQuickSource('curated_flagship')}
+                    data-testid="quick-chip-curated"
+                    className={chipClass(isCuratedOnly)}
+                  >
+                    Career-site / Curated
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={onToggleShortlistFilter}

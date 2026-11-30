@@ -2,7 +2,7 @@ import { ArrowUpRight, Bookmark, Briefcase, Globe, MapPin, ShieldCheck } from 'l
 import type { CompanyCardItem, TrustBadgeId } from '../api/types';
 import { CompanyLogo } from './CompanyLogo';
 import { EnglishMeter } from './EnglishMeter';
-import { MODEL_BADGE_FALLBACK, MODEL_BADGE_STYLES } from './modelBadgeStyles';
+import { getFirmTypeBadgeStyle, getFirmTypeLabel } from './modelBadgeStyles';
 
 interface CompanyCardProps {
   company: CompanyCardItem;
@@ -21,9 +21,8 @@ export function CompanyCard({
   onToggleShortlist,
   onSelectCompany,
 }: CompanyCardProps) {
-  const modelStyle = company.company_model
-    ? MODEL_BADGE_STYLES[company.company_model]
-    : MODEL_BADGE_FALLBACK;
+  const firmTypeLabel = getFirmTypeLabel(company.company_model, company.employer_type);
+  const modelStyle = getFirmTypeBadgeStyle(company.company_model, company.employer_type);
 
   const topVerticals = company.verticals.slice(0, 3);
   const extraVerticalCount = Math.max(0, company.verticals.length - 3);
@@ -103,11 +102,11 @@ export function CompanyCard({
                   {company.display_name}
                 </button>
               </h2>
-              {company.company_model && (
+              {firmTypeLabel && (
                 <span
                   className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${modelStyle}`}
                 >
-                  {company.company_model}
+                  {firmTypeLabel}
                 </span>
               )}
             </div>

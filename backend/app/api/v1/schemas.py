@@ -15,6 +15,8 @@ HiringSignalMode = Literal["platsbanken_tracked", "career_site_only", "broker_po
 HiringTrend = Literal["surging", "steady", "cooling", "inactive"]
 DetectedLanguage = Literal["en", "sv", "other"]
 RegionId = Literal["gothenburg", "stockholm", "malmo_skane", "linkoping_ostergotland", "all"]
+EmployerMode = Literal["consultancies", "direct"]
+EmployerType = Literal["consultancy", "direct_employer"]
 
 
 class BrandMeta(BaseModel):
@@ -97,6 +99,8 @@ class DatasetStats(BaseModel):
     activelyHiringCompanies: int = Field(..., ge=0)
     totalActiveVgrRoles: int = Field(..., ge=0)
     englishFriendly50PlusCompanies: int = Field(..., ge=0)
+    consultancyCount: int = Field(default=0, ge=0)
+    directEmployerCount: int = Field(default=0, ge=0)
     lastUpdatedAt: Optional[str] = None
 
 
@@ -133,6 +137,7 @@ class CompanyCardItem(BaseModel):
     display_name: str
     discovery_source: DiscoverySource
     hiring_signal_mode: HiringSignalMode
+    employer_type: EmployerType = "consultancy"
     company_model: Optional[CompanyModel] = None
     summary_en: Optional[str] = None
     hq_municipality: Optional[str] = None

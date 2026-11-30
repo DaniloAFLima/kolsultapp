@@ -27,8 +27,10 @@ from app.config import AppConfig, RuntimeSettings, get_app_config, get_runtime_s
 from app.core.cache import DiskCache, sha256_text
 from app.core.org_nr import validate_org_nr
 from app.enrichment.prompts import (
+    DIRECT_PROMPT_VERSION,
     PROMPT_VERSION,
     SCHEMA_VERSION,
+    build_direct_system_prompt,
     build_system_prompt,
     build_user_prompt,
     compute_content_sha256,
@@ -363,35 +365,43 @@ class CompanyEnrichmentClassifier:
         self.enrichment_cache = DiskCache(self.settings.data_cache_dir, "enrichment")
         self.web_cache = DiskCache(self.settings.data_cache_dir, "web_pages")
         self.system_prompt = build_system_prompt()
+        self.direct_system_prompt = build_direct_system_prompt()
         self.response_schema = build_gemini_response_schema()
         self.llm_calls_made = 0
         self.cache_hits = 0
 
-    def _call_gemini(self, user_prompt: str) -> dict[str, Any]:
+    def _call_gemini(self, user_prompt: str, *, system_prompt: str | None = None) -> dict[str, Any]:
         api_key = self.settings.gemini_api_key
         if not api_key:
             raise RuntimeError(
                 "GEMINI_API_KEY is missing in .env / environment. Cannot run live LLM enrichment."
             )
 
-        model = self.settings.llm_model.removeprefix("models/")
-        if model == "gemini-2.5-flash-lite":
-            model = "gemini-3.5-flash-lite"
-        self._active_llm_model = model
-        url = f"{GEMINI_API_BASE}/{model}:generateContent"
-        body = {
-            "systemInstruction": {"parts": [{"text": self.system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-            "generationConfig": {
-                "temperature": 0.1,
-                "responseMimeType": "application/json",
-                "responseSchema": self.response_schema,
-            },
-        }
+        primary_model = self.settings.llm_model.removeprefix("models/")
+        if primary_model == "gemini-2.5-flash-lite":
+            primary_model = "gemini-3.5-flash-lite"
+        active_prompt = system_prompt or self.system_prompt
 
+        backoffs = [2.0, 4.0, 8.0, 12.0, 16.0, 20.0]
         last_err: Exception | None = None
         with httpx.Client(timeout=45.0) as client:
-            for attempt in range(4):
+            for attempt, wait in enumerate(backoffs):
+                model = (
+                    "gemini-3.8-flash"
+                    if attempt == 4 and primary_model == "gemini-3.5-flash-lite"
+                    else primary_model
+                )
+                self._active_llm_model = model
+                url = f"{GEMINI_API_BASE}/{model}:generateContent"
+                body = {
+                    "systemInstruction": {"parts": [{"text": active_prompt}]},
+                    "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                    "generationConfig": {
+                        "temperature": 0.1,
+                        "responseMimeType": "application/json",
+                        "responseSchema": self.response_schema,
+                    },
+                }
                 try:
                     resp = client.post(
                         url,
@@ -403,9 +413,9 @@ class CompanyEnrichmentClassifier:
                         json=body,
                     )
                     if resp.status_code in (429, 500, 502, 503, 504):
-                        wait = 2.0 * (2**attempt)
-                        time.sleep(wait)
                         last_err = RuntimeError(f"Gemini HTTP {resp.status_code}: {resp.text[:300]}")
+                        if attempt < len(backoffs) - 1:
+                            time.sleep(wait)
                         continue
                     if resp.status_code >= 400:
                         raise RuntimeError(f"Gemini HTTP {resp.status_code}: {resp.text[:400]}")
@@ -419,8 +429,8 @@ class CompanyEnrichmentClassifier:
                     return json.loads(text)
                 except (httpx.HTTPError, json.JSONDecodeError, RuntimeError) as exc:
                     last_err = exc
-                    if attempt < 3:
-                        time.sleep(1.5 * (2**attempt))
+                    if attempt < len(backoffs) - 1:
+                        time.sleep(min(wait, 10.0))
                         continue
                     raise
         raise RuntimeError(f"Gemini API call failed after retries: {last_err}")
@@ -435,6 +445,7 @@ class CompanyEnrichmentClassifier:
         candidate_website_urls: Sequence[str] = (),
         job_postings: Sequence[Mapping[str, str]] = (),
         sni_label: str | None = None,
+        employer_mode: str = "consultancy",
         refresh_web: bool = False,
         retry_failed_web: bool = False,
         refresh_llm: bool = False,
@@ -442,6 +453,9 @@ class CompanyEnrichmentClassifier:
     ) -> EnrichmentOutcome:
         """Enrich a single company using cached web extracts + sampled job ads + Gemini."""
         clean_org = validate_org_nr(org_nr)
+        is_direct_mode = employer_mode == "direct_employer"
+        prompt_ver = DIRECT_PROMPT_VERSION if is_direct_mode else PROMPT_VERSION
+        sys_prompt = self.direct_system_prompt if is_direct_mode else self.system_prompt
 
         all_candidate_urls: list[str] = []
         if website_url:
@@ -474,7 +488,7 @@ class CompanyEnrichmentClassifier:
         cache_key = compute_enrichment_cache_key(
             org_nr=clean_org,
             input_content_sha256=input_sha,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=prompt_ver,
             schema_version=SCHEMA_VERSION,
         )
 
@@ -497,7 +511,7 @@ class CompanyEnrichmentClassifier:
                     result=result,
                     input_content_sha256=input_sha,
                     cache_key=cache_key,
-                    prompt_version=str(cached.get("prompt_version", PROMPT_VERSION)),
+                    prompt_version=str(cached.get("prompt_version", prompt_ver)),
                     schema_version=str(cached.get("schema_version", SCHEMA_VERSION)),
                     llm_model=str(cached.get("llm_model", self.settings.llm_model)),
                     source_urls=list(cached.get("source_urls", source_urls)),
@@ -506,7 +520,7 @@ class CompanyEnrichmentClassifier:
                     from_cache=True,
                 )
 
-        raw_payload = self._call_gemini(user_prompt)
+        raw_payload = self._call_gemini(user_prompt, system_prompt=sys_prompt)
         sanitized = _sanitize_raw_llm_payload(raw_payload)
         try:
             validated = CompanyEnrichmentResult.model_validate(sanitized)
@@ -531,7 +545,7 @@ class CompanyEnrichmentClassifier:
             {
                 "org_nr": clean_org,
                 "input_content_sha256": input_sha,
-                "prompt_version": PROMPT_VERSION,
+                "prompt_version": prompt_ver,
                 "schema_version": SCHEMA_VERSION,
                 "llm_model": active_model,
                 "source_urls": source_urls,
@@ -542,7 +556,7 @@ class CompanyEnrichmentClassifier:
             result=validated,
             input_content_sha256=input_sha,
             cache_key=cache_key,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=prompt_ver,
             schema_version=SCHEMA_VERSION,
             llm_model=active_model,
             source_urls=source_urls,

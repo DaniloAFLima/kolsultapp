@@ -2,11 +2,11 @@
   "$schema": "./appConfig.schema.json",
   "brand": {
     "name": "KonsultApp",
-    "tagline": "Gothenburg's Hiring-Verified Consulting & Staffing Directory",
-    "subtitle": "Compare Bemanningsföretag, Konsultbolag, and Konsultmäklare in Västra Götaland by real open roles, English-friendly hiring ratios, and verified collective agreements.",
-    "metaTitleTemplate": "{brandName} — Consulting & Staffing Firms in Gothenburg",
-    "metaDescriptionTemplate": "{brandName} maps active consulting, staffing, and broker firms in Gothenburg & Västra Götaland by real English vs. Swedish job ratios, industry verticals, and Almega trust badges.",
-    "userAgentTemplate": "{brandName}-ETL/0.1 (Gothenburg MVP; open-data research)"
+    "tagline": "Sweden's Hiring-Verified Consulting, Staffing & Direct Employer Radar",
+    "subtitle": "Compare Consulting Firms, Staffing & Recruiting agencies, Consultant Brokers, and Direct Employers across Sweden's 4 main tech & engineering hubs by open roles and English-friendly hiring ratios.",
+    "metaTitleTemplate": "{brandName} — Consulting, Staffing & Direct Employers in Sweden",
+    "metaDescriptionTemplate": "{brandName} maps active consulting, staffing, broker, and direct-hiring firms across Sweden's 4 main tech hubs by real English vs. Swedish job ratios, industry verticals, and verified trust badges.",
+    "userAgentTemplate": "{brandName}-ETL/0.2 (Sweden Multi-Hub; open-data research)"
   },
   "scope": {
     "regionDisplayName": "Greater Gothenburg",
@@ -34,30 +34,30 @@
       {
         "id": "Konsultbolag",
         "labelSv": "Konsultbolag",
-        "labelEn": "Specialized Consultancy",
-        "shortLabel": "Konsultbolag",
+        "labelEn": "Consulting Firm",
+        "shortLabel": "Consulting Firm",
         "description": "Employs specialists for client delivery, R&D, or expert advisory assignments."
       },
       {
         "id": "Bemanning",
         "labelSv": "Bemanningsföretag",
-        "labelEn": "Staffing / Leasing",
-        "shortLabel": "Bemanning",
-        "description": "Employs talent and leases consultants to operate under client management."
+        "labelEn": "Staffing & Recruiting",
+        "shortLabel": "Staffing & Recruiting",
+        "description": "Employs talent and places consultants to work under client supervision."
       },
       {
         "id": "Konsultmäklare",
         "labelSv": "Konsultmäklare",
-        "labelEn": "Consulting Broker",
-        "shortLabel": "Mäklare",
-        "description": "Holds enterprise/public framework agreements (ramavtal) and subcontracts to firms or freelancers."
+        "labelEn": "Consultant Broker",
+        "shortLabel": "Consultant Broker",
+        "description": "Holds enterprise/public framework agreements and subcontracts to partner firms or freelancers."
       },
       {
         "id": "Hybrid",
         "labelSv": "Hybrid (Konsult & Bemanning/Mäklare)",
-        "labelEn": "Hybrid Model",
-        "shortLabel": "Hybrid",
-        "description": "Operates meaningfully across two or more Swedish consulting/staffing models."
+        "labelEn": "Consulting & Staffing",
+        "shortLabel": "Consulting & Staffing",
+        "description": "Operates meaningfully across both consulting delivery and staffing/brokerage."
       }
     ],
     "verticals": [
@@ -77,21 +77,21 @@
     "trustBadges": [
       {
         "id": "almega_kompetensforetagen",
-        "label": "Almega Kompetensföretagen",
-        "shortLabel": "Authorized Bemanning",
+        "label": "Almega Staffing Authorized",
+        "shortLabel": "Almega Authorized",
         "description": "Authorized staffing/recruitment member of Almega Kompetensföretagen."
       },
       {
         "id": "innovationsforetagen",
-        "label": "Innovationsföretagen",
+        "label": "Almega Engineering & Tech",
         "shortLabel": "Innovationsföretagen",
         "description": "Member of Almega Innovationsföretagen (architecture, engineering, tech & industrial consultancies)."
       },
       {
         "id": "kollektivavtal",
-        "label": "Kollektivavtal",
-        "shortLabel": "Kollektivavtal",
-        "description": "Verified Swedish collective bargaining agreement coverage."
+        "label": "Collective Agreement",
+        "shortLabel": "Collective Agreement",
+        "description": "Verified Swedish collective bargaining agreement (kollektivavtal) coverage."
       }
     ]
   }

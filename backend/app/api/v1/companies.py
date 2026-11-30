@@ -6,7 +6,13 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Path, Query
 
-from app.api.v1.schemas import CompaniesListResponse, CompanyDetailResponse, RegionId, TrustBadgeId
+from app.api.v1.schemas import (
+    CompaniesListResponse,
+    CompanyDetailResponse,
+    EmployerMode,
+    RegionId,
+    TrustBadgeId,
+)
 from app.config import load_app_config
 from app.core.org_nr import ORG_NR_RE, luhn_check
 from app.db.repository import get_company_detail, query_companies
@@ -27,6 +33,7 @@ SortOption = Literal[
 @router.get("/companies", response_model=CompaniesListResponse, operation_id="listCompanies")
 def list_companies(
     region: RegionId = Query(default="gothenburg"),
+    mode: EmployerMode = Query(default="consultancies"),
     q: Optional[str] = Query(default=None, max_length=120),
     model: list[CompanyModel] = Query(default=[]),
     min_en: Optional[float] = Query(default=None, ge=0.0, le=100.0),
@@ -47,6 +54,7 @@ def list_companies(
         result = query_companies(
             conn,
             region=region,
+            mode=mode,
             q=q,
             models=model,
             min_en=min_en,

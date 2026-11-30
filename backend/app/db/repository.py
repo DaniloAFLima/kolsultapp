@@ -34,6 +34,21 @@ def utc_now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+def _normalize_http_url(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    try:
+        parsed = urlparse(cleaned)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc):
+        return cleaned
+    return None
+
+
 def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
     """Idempotently insert or update a company record keyed by canonical 10-digit org_nr."""
     org_nr = validate_org_nr(str(data["org_nr"]))
@@ -47,6 +62,7 @@ def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
         "exclusion_reason": data.get("exclusion_reason"),
         "discovery_source": str(data.get("discovery_source", "platsbanken")),
         "hiring_signal_mode": str(data.get("hiring_signal_mode", "platsbanken_tracked")),
+        "employer_type": str(data.get("employer_type", "consultancy")),
         "company_model": data.get("company_model"),
         "summary_en": data.get("summary_en"),
         "sni_primary_code": data.get("sni_primary_code"),
@@ -81,7 +97,7 @@ def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
             org_nr, legal_name, display_name,
             is_directory_eligible, eligibility_status, exclusion_reason,
             discovery_source, hiring_signal_mode,
-            company_model, summary_en,
+            employer_type, company_model, summary_en,
             sni_primary_code, sni_primary_label, hq_municipality,
             has_gothenburg_office, website_url, careers_url, logo_url,
             has_almega_kompetensforetagen, has_innovationsforetagen, has_kollektivavtal,
@@ -95,7 +111,7 @@ def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
             :org_nr, :legal_name, :display_name,
             :is_directory_eligible, :eligibility_status, :exclusion_reason,
             :discovery_source, :hiring_signal_mode,
-            :company_model, :summary_en,
+            :employer_type, :company_model, :summary_en,
             :sni_primary_code, :sni_primary_label, :hq_municipality,
             :has_gothenburg_office, :website_url, :careers_url, :logo_url,
             :has_almega_kompetensforetagen, :has_innovationsforetagen, :has_kollektivavtal,
@@ -114,6 +130,7 @@ def upsert_company(conn: sqlite3.Connection, data: Mapping[str, Any]) -> None:
             exclusion_reason = excluded.exclusion_reason,
             discovery_source = excluded.discovery_source,
             hiring_signal_mode = excluded.hiring_signal_mode,
+            employer_type = excluded.employer_type,
             company_model = excluded.company_model,
             summary_en = COALESCE(excluded.summary_en, companies.summary_en),
             sni_primary_code = COALESCE(excluded.sni_primary_code, companies.sni_primary_code),
@@ -275,17 +292,119 @@ def prune_company_regions(
     conn: sqlite3.Connection,
     region_id: str,
     keep_org_nrs: Iterable[str],
+    *,
+    employer_type: str | None = None,
 ) -> None:
-    """Remove stale `company_regions` rows for `region_id` no longer in the current batch."""
+    """Remove stale `company_regions` rows for `region_id` (optionally scoped by `employer_type`)."""
     keep_list = sorted({validate_org_nr(o) for o in keep_org_nrs})
+    type_clause = ""
+    extra_params: list[Any] = []
+    if employer_type in ("consultancy", "direct_employer"):
+        type_clause = " AND org_nr IN (SELECT org_nr FROM companies WHERE employer_type = ?)"
+        extra_params.append(employer_type)
+
     if not keep_list:
-        conn.execute("DELETE FROM company_regions WHERE region_id = ?", (region_id,))
+        conn.execute(
+            f"DELETE FROM company_regions WHERE region_id = ?{type_clause}",
+            [region_id, *extra_params],
+        )
         return
     placeholders = ",".join("?" for _ in keep_list)
     conn.execute(
-        f"DELETE FROM company_regions WHERE region_id = ? AND org_nr NOT IN ({placeholders})",
-        [region_id, *keep_list],
+        f"DELETE FROM company_regions WHERE region_id = ?{type_clause} AND org_nr NOT IN ({placeholders})",
+        [region_id, *extra_params, *keep_list],
     )
+
+
+def deactivate_stale_postings(
+    conn: sqlite3.Connection,
+    region_id: str,
+    live_ad_ids: Iterable[str],
+    *,
+    employer_type: str | None = None,
+    mark_missing_inactive: bool = False,
+) -> int:
+    """Mark past-deadline postings (and optionally postings missing from live feed) `is_active = 0`."""
+    now = utc_now_iso()
+    type_clause = ""
+    extra_params: list[Any] = []
+    if employer_type in ("consultancy", "direct_employer"):
+        type_clause = " AND org_nr IN (SELECT org_nr FROM companies WHERE employer_type = ?)"
+        extra_params.append(employer_type)
+
+    updated = 0
+    cur = conn.execute(
+        f"""
+        UPDATE job_postings
+        SET is_active = 0,
+            removed_at = COALESCE(removed_at, ?)
+        WHERE region_id = ?
+          AND is_active = 1
+          AND application_deadline_at IS NOT NULL
+          AND date(application_deadline_at) < date('now')
+          {type_clause}
+        """,
+        [now, region_id, *extra_params],
+    )
+    updated += cur.rowcount
+
+    if mark_missing_inactive:
+        live_list = sorted({str(aid).strip() for aid in live_ad_ids if str(aid).strip()})
+        if not live_list:
+            cur2 = conn.execute(
+                f"""
+                UPDATE job_postings
+                SET is_active = 0,
+                    removed_at = COALESCE(removed_at, ?)
+                WHERE region_id = ?
+                  AND is_active = 1
+                  {type_clause}
+                """,
+                [now, region_id, *extra_params],
+            )
+            updated += cur2.rowcount
+        else:
+            # SQLite parameter limit safety via temp table or chunked check
+            placeholders = ",".join("?" for _ in live_list)
+            if len(live_list) <= 800:
+                cur2 = conn.execute(
+                    f"""
+                    UPDATE job_postings
+                    SET is_active = 0,
+                        removed_at = COALESCE(removed_at, ?)
+                    WHERE region_id = ?
+                      AND is_active = 1
+                      {type_clause}
+                      AND ad_id NOT IN ({placeholders})
+                    """,
+                    [now, region_id, *extra_params, *live_list],
+                )
+                updated += cur2.rowcount
+            else:
+                active_rows = conn.execute(
+                    f"""
+                    SELECT ad_id FROM job_postings
+                    WHERE region_id = ? AND is_active = 1{type_clause}
+                    """,
+                    [region_id, *extra_params],
+                ).fetchall()
+                live_set = set(live_list)
+                stale_ids = [r["ad_id"] for r in active_rows if r["ad_id"] not in live_set]
+                for i in range(0, len(stale_ids), 500):
+                    chunk = stale_ids[i : i + 500]
+                    c_ph = ",".join("?" for _ in chunk)
+                    cur2 = conn.execute(
+                        f"""
+                        UPDATE job_postings
+                        SET is_active = 0,
+                            removed_at = COALESCE(removed_at, ?)
+                        WHERE region_id = ? AND ad_id IN ({c_ph})
+                        """,
+                        [now, region_id, *chunk],
+                    )
+                    updated += cur2.rowcount
+
+    return updated
 
 
 def upsert_enrichment(
@@ -414,7 +533,11 @@ def get_dataset_summary(conn: sqlite3.Connection) -> dict[str, Any]:
     ).fetchone()[0]
     total_postings = conn.execute("SELECT COUNT(*) FROM job_postings").fetchone()[0]
     active_postings = conn.execute(
-        "SELECT COUNT(*) FROM job_postings WHERE is_active = 1"
+        """
+        SELECT COUNT(*) FROM job_postings
+        WHERE is_active = 1
+          AND (application_deadline_at IS NULL OR date(application_deadline_at) >= date('now'))
+        """
     ).fetchone()[0]
     total_enrichments = conn.execute("SELECT COUNT(*) FROM enrichments").fetchone()[0]
     models = dict(
@@ -503,29 +626,42 @@ def _regional_stats_cte(region: str = "gothenburg") -> tuple[str, list[Any]]:
     return cte, [region]
 
 
-def get_meta_stats(conn: sqlite3.Connection, region: str = "gothenburg") -> dict[str, Any]:
-    """Return live summary stats for GET /api/v1/meta scoped to a hub or all hubs."""
+def _mode_to_employer_type(mode: str | None) -> str:
+    return "direct_employer" if mode == "direct" else "consultancy"
+
+
+def get_meta_stats(
+    conn: sqlite3.Connection,
+    region: str = "gothenburg",
+    mode: str = "consultancies",
+) -> dict[str, Any]:
+    """Return live summary stats for GET /api/v1/meta scoped to a hub and employer mode."""
     cte_sql, cte_params = _regional_stats_cte(region)
+    target_type = _mode_to_employer_type(mode)
     row = conn.execute(
         f"""
         {cte_sql}
         SELECT
-            COUNT(*) AS total_eligible,
-            COALESCE(SUM(CASE WHEN rs.active_roles_count > 0 THEN 1 ELSE 0 END), 0) AS actively_hiring,
-            COALESCE(SUM(rs.active_roles_count), 0) AS total_active_roles,
-            COALESCE(SUM(CASE WHEN rs.sampled_ads_count > 0 AND rs.english_ratio_pct >= 50.0 THEN 1 ELSE 0 END), 0) AS en_50_plus,
+            COALESCE(SUM(CASE WHEN c.employer_type = ? THEN 1 ELSE 0 END), 0) AS total_eligible,
+            COALESCE(SUM(CASE WHEN c.employer_type = ? AND rs.active_roles_count > 0 THEN 1 ELSE 0 END), 0) AS actively_hiring,
+            COALESCE(SUM(CASE WHEN c.employer_type = ? THEN rs.active_roles_count ELSE 0 END), 0) AS total_active_roles,
+            COALESCE(SUM(CASE WHEN c.employer_type = ? AND rs.sampled_ads_count > 0 AND rs.english_ratio_pct >= 50.0 THEN 1 ELSE 0 END), 0) AS en_50_plus,
+            COALESCE(SUM(CASE WHEN c.employer_type = 'consultancy' THEN 1 ELSE 0 END), 0) AS consultancy_count,
+            COALESCE(SUM(CASE WHEN c.employer_type = 'direct_employer' THEN 1 ELSE 0 END), 0) AS direct_employer_count,
             MAX(COALESCE(rs.region_updated_at, c.updated_at)) AS last_updated_at
         FROM companies c
         JOIN rs ON rs.org_nr = c.org_nr
         WHERE c.is_directory_eligible = 1
         """,
-        cte_params,
+        [*cte_params, target_type, target_type, target_type, target_type],
     ).fetchone()
     return {
         "totalEligibleCompanies": int(row["total_eligible"] or 0),
         "activelyHiringCompanies": int(row["actively_hiring"] or 0),
         "totalActiveVgrRoles": int(row["total_active_roles"] or 0),
         "englishFriendly50PlusCompanies": int(row["en_50_plus"] or 0),
+        "consultancyCount": int(row["consultancy_count"] or 0),
+        "directEmployerCount": int(row["direct_employer_count"] or 0),
         "lastUpdatedAt": row["last_updated_at"],
     }
 
@@ -549,6 +685,7 @@ def _extract_website_domain(website_url: str | None, careers_url: str | None) ->
 
 def _build_where_clause(
     *,
+    mode: str = "consultancies",
     q: str | None = None,
     models: Sequence[str] = (),
     min_en: float | None = None,
@@ -559,8 +696,9 @@ def _build_where_clause(
     seniorities: Sequence[str] = (),
     trust_badges: Sequence[str] = (),
 ) -> tuple[str, list[Any]]:
-    clauses: list[str] = ["c.is_directory_eligible = 1"]
-    params: list[Any] = []
+    target_type = _mode_to_employer_type(mode)
+    clauses: list[str] = ["c.is_directory_eligible = 1", "c.employer_type = ?"]
+    params: list[Any] = [target_type]
 
     if q and q.strip():
         like = f"%{q.strip().lower()}%"
@@ -726,6 +864,7 @@ def _row_to_card_item(
         "display_name": row["display_name"],
         "discovery_source": row["discovery_source"],
         "hiring_signal_mode": row["hiring_signal_mode"],
+        "employer_type": row["employer_type"],
         "company_model": row["company_model"],
         "summary_en": row["summary_en"],
         "hq_municipality": row["hq_municipality"],
@@ -756,6 +895,7 @@ def query_companies(
     conn: sqlite3.Connection,
     *,
     region: str = "gothenburg",
+    mode: str = "consultancies",
     q: str | None = None,
     models: Sequence[str] = (),
     min_en: float | None = None,
@@ -773,9 +913,10 @@ def query_companies(
     canonical_seniorities: Sequence[str] = (),
     canonical_trust_badges: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Query eligible companies for a hub (or all hubs) with pagination, sorting, and disjunctive facets."""
+    """Query eligible companies for a hub and employer mode with pagination, sorting, and disjunctive facets."""
     cte_sql, cte_params = _regional_stats_cte(region)
     where_sql, params = _build_where_clause(
+        mode=mode,
         q=q,
         models=models,
         min_en=min_en,
@@ -856,10 +997,10 @@ def query_companies(
         for r in rows
     ]
 
-    # Disjunctive (exclude-own-facet) counters scoped to selected region
+    # Disjunctive (exclude-own-facet) counters scoped to selected region & mode
     # 1. Models facet (exclude `models`)
     w_m, p_m = _build_where_clause(
-        q=q, models=(), min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
+        mode=mode, q=q, models=(), min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
         verticals=verticals, seniorities=seniorities, trust_badges=trust_badges,
     )
     m_counts = {
@@ -879,7 +1020,7 @@ def query_companies(
 
     # 2. Verticals facet (exclude `verticals`)
     w_v, p_v = _build_where_clause(
-        q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
+        mode=mode, q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
         verticals=(), seniorities=seniorities, trust_badges=trust_badges,
     )
     v_counts = {
@@ -900,7 +1041,7 @@ def query_companies(
 
     # 3. Seniorities facet (exclude `seniorities`)
     w_s, p_s = _build_where_clause(
-        q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
+        mode=mode, q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
         verticals=verticals, seniorities=(), trust_badges=trust_badges,
     )
     s_counts = {
@@ -921,7 +1062,7 @@ def query_companies(
 
     # 4. Trust badges facet (exclude `trust_badges`)
     w_t, p_t = _build_where_clause(
-        q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
+        mode=mode, q=q, models=models, min_en=min_en, active_only=active_only, source=source, org_nrs=org_nrs,
         verticals=verticals, seniorities=seniorities, trust_badges=(),
     )
     t_row = conn.execute(
@@ -1072,7 +1213,7 @@ def get_company_detail(
             ),
             "published_at": p["published_at"],
             "application_deadline_at": p["application_deadline_at"],
-            "application_url": p["application_url"],
+            "application_url": _normalize_http_url(p["application_url"]),
             "source_url": p["source_url"],
             "is_active": bool(p["is_active"]),
         }
@@ -1083,6 +1224,11 @@ def get_company_detail(
                    application_url, source_url, is_active
             FROM job_postings
             WHERE org_nr = ? {region_filter_sql}
+              AND (
+                  is_active = 0
+                  OR application_deadline_at IS NULL
+                  OR date(application_deadline_at) >= date('now')
+              )
             ORDER BY (detected_language = 'en') DESC, is_active DESC, published_at DESC
             LIMIT 15
             """,

@@ -5,6 +5,8 @@ export type HiringSignalMode = 'platsbanken_tracked' | 'career_site_only' | 'bro
 export type HiringTrend = 'surging' | 'steady' | 'cooling' | 'inactive';
 export type DetectedLanguage = 'en' | 'sv' | 'other';
 export type SortOption = 'active_roles_desc' | 'english_ratio_desc' | 'name_asc';
+export type EmployerMode = 'consultancies' | 'direct';
+export type EmployerType = 'consultancy' | 'direct_employer';
 export type RegionId =
   | 'gothenburg'
   | 'stockholm'
@@ -65,6 +67,8 @@ export interface MetaResponse {
     activelyHiringCompanies: number;
     totalActiveVgrRoles: number;
     englishFriendly50PlusCompanies: number;
+    consultancyCount: number;
+    directEmployerCount: number;
     lastUpdatedAt: string | null;
   };
 }
@@ -87,6 +91,7 @@ export interface CompanyCardItem {
   display_name: string;
   discovery_source: DiscoverySource;
   hiring_signal_mode: HiringSignalMode;
+  employer_type: EmployerType;
   company_model: CompanyModel | null;
   summary_en: string | null;
   hq_municipality: string | null;
@@ -162,6 +167,7 @@ export interface CompanyDetailResponse extends CompanyCardItem {
 
 export interface DirectoryFiltersState {
   region: RegionId;
+  mode: EmployerMode;
   q: string;
   model: CompanyModel[];
   min_en: number | null;

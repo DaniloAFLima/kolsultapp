@@ -141,7 +141,7 @@ def test_almega_badges_and_false_positive_integrity() -> None:
     try:
         rows = conn.execute(
             """
-            SELECT org_nr, display_name, has_almega_kompetensforetagen, has_innovationsforetagen
+            SELECT org_nr, display_name, employer_type, has_almega_kompetensforetagen, has_innovationsforetagen
             FROM companies
             WHERE is_directory_eligible = 1
             """
@@ -156,12 +156,20 @@ def test_almega_badges_and_false_positive_integrity() -> None:
         if r["has_innovationsforetagen"]:
             assert r["org_nr"] in if_members, f"Unverified IF badge on {r['org_nr']} ({r['display_name']})"
 
-        # False-positive guard: ensure no direct public-sector or OEM/hospital names leaked
+        # Public-sector guard applies across both Consultancies & Staffing and Direct Employers
         assert not re.search(
-            r"\b(kommun|västra götalandsregionen|universitet|sjukhus|volvo cars|polestar|ericsson|skf|axis communications|siemens energy)\b",
+            r"\b(kommun|västra götalandsregionen|universitet|sjukhus)\b",
             r["display_name"],
             re.IGNORECASE,
-        ), f"Potential direct employer leaked: {r['display_name']}"
+        ), f"Public-sector entity leaked: {r['display_name']}"
+
+        # Private OEM direct-employer guard applies strictly to Consultancies & Staffing mode
+        if r["employer_type"] == "consultancy":
+            assert not re.search(
+                r"\b(volvo cars|polestar|ericsson|skf|axis communications|siemens energy)\b",
+                r["display_name"],
+                re.IGNORECASE,
+            ), f"Potential direct employer leaked into consultancy mode: {r['display_name']}"
 
 
 def test_api_multi_facet_combinations_and_p95_latency() -> None:
