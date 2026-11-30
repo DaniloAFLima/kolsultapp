@@ -60,26 +60,29 @@ export function MethodologyModal({ isOpen, onClose }: MethodologyModalProps) {
         <div className="mt-4 space-y-4 text-sm leading-[1.6] text-[#334155]">
           <div>
             <h3 className="font-semibold text-[#0F172A]">
-              1. Greater Gothenburg Platsbanken Signal
+              1. Multi-Hub Platsbanken Hiring Signals
             </h3>
             <p className="mt-1 text-xs text-[#475569]">
               We track live and 90-day historical Arbetsförmedlingen Platsbanken postings across
-              six municipalities: Göteborg, Mölndal, Partille, Härryda, Kungälv, and Kungsbacka.
-              English-friendly ratios are computed deterministically over the full 90-day stored
-              sample so single ads never distort percentages.
+              Sweden&apos;s four major tech &amp; engineering hubs: Greater Gothenburg, Stockholm,
+              Malmö &amp; Skåne, and Linköping &amp; Östergötland. English-friendly ratios are
+              computed deterministically over the full 90-day stored sample so single ads never
+              distort percentages.
             </p>
           </div>
 
           <div>
             <h3 className="font-semibold text-[#0F172A]">
-              2. Career Site &amp; Broker Portal Badges
+              2. Consultancies &amp; Staffing vs. Direct Employers
             </h3>
             <p className="mt-1 text-xs text-[#475569]">
-              Several flagship consultancies and consulting brokers (e.g., Sweco, Consid, HiQ,
-              Ework, emagine, A Society, Nikita) recruit primarily on their own portals rather than
-              Platsbanken. Instead of displaying a misleading &ldquo;0 ads&rdquo; count, we surface
-              explicit <strong>Career site</strong> or <strong>Broker portal</strong> badges with
-              direct verified links.
+              Consultancies and staffing agencies are grouped in clear English categories
+              (<strong>Consulting Firm</strong>, <strong>Staffing &amp; Recruiting</strong>,{' '}
+              <strong>Consultant Broker</strong>, and <strong>Consulting &amp; Staffing</strong>).
+              Private companies hiring directly for internal teams appear under{' '}
+              <strong>Direct Employers</strong> (public-sector agencies and municipalities are
+              excluded). Flagships that recruit mainly on their own portals display{' '}
+              <strong>Career site</strong> or <strong>Broker portal</strong> badges with direct links.
             </p>
           </div>
 

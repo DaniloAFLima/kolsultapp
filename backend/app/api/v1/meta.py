@@ -9,6 +9,7 @@ from app.api.v1.schemas import (
     BrandMeta,
     CompanyModelMeta,
     DatasetStats,
+    EmployerMode,
     MetaResponse,
     RegionId,
     RegionOptionMeta,
@@ -26,6 +27,7 @@ router = APIRouter()
 @router.get("/meta", response_model=MetaResponse, operation_id="getDirectoryMeta")
 def get_directory_meta(
     region: RegionId = Query(default="gothenburg"),
+    mode: EmployerMode = Query(default="consultancies"),
 ) -> MetaResponse:
     """Return dynamic brand copy, multi-hub region scope, canonical taxonomy, and live SQLite stats."""
     cfg = load_app_config()
@@ -34,7 +36,7 @@ def get_directory_meta(
 
     conn = get_connection()
     try:
-        stats = get_meta_stats(conn, region=canonical_region)
+        stats = get_meta_stats(conn, region=canonical_region, mode=mode)
     finally:
         conn.close()
 

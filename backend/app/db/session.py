@@ -47,6 +47,15 @@ def init_db(db_path: Path | None = None) -> Path:
             )
         if "logo_url" not in existing_cols:
             conn.execute("ALTER TABLE companies ADD COLUMN logo_url TEXT;")
+        if "employer_type" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE companies ADD COLUMN employer_type TEXT NOT NULL DEFAULT 'consultancy' "
+                "CHECK (employer_type IN ('consultancy', 'direct_employer'));"
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_companies_dir_employer_type "
+            "ON companies (is_directory_eligible, employer_type, active_vgr_roles_count DESC);"
+        )
 
         posting_cols = {
             row[1] for row in conn.execute("PRAGMA table_info(job_postings);").fetchall()
@@ -55,6 +64,8 @@ def init_db(db_path: Path | None = None) -> Path:
             conn.execute(
                 "ALTER TABLE job_postings ADD COLUMN region_id TEXT NOT NULL DEFAULT 'gothenburg';"
             )
+        if "application_url" not in posting_cols:
+            conn.execute("ALTER TABLE job_postings ADD COLUMN application_url TEXT;")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_job_postings_region_org "
             "ON job_postings (region_id, org_nr, is_active, published_at DESC);"

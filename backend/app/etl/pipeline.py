@@ -26,6 +26,7 @@ from app.config import (
 )
 from app.core.org_nr import normalize_org_nr
 from app.db.repository import (
+    deactivate_stale_postings,
     get_dataset_summary,
     prune_company_regions,
     upsert_company,
@@ -37,9 +38,18 @@ from app.db.repository import (
 from app.db.session import db_session, get_connection, init_db
 from app.enrichment.classifier import CompanyEnrichmentClassifier
 from app.enrichment.language import compute_language_stats, detect_ad_language
+from app.enrichment.prompts import DIRECT_PROMPT_VERSION, PROMPT_VERSION
 from app.enrichment.schemas import CompanyEnrichmentResult
-from app.etl.eligibility import HeuristicEvaluation, evaluate_employer_candidate
-from app.etl.jobtech import fetch_active_region_ads, fetch_historical_region_ads
+from app.etl.eligibility import (
+    HeuristicEvaluation,
+    evaluate_direct_employer_candidate,
+    evaluate_employer_candidate,
+)
+from app.etl.jobtech import (
+    extract_valid_application_url,
+    fetch_active_region_ads,
+    fetch_historical_region_ads,
+)
 from app.etl.registries import RegistryMatch, load_almega_registries
 
 # Third-party ATS & generic email/job-board hosts excluded from company domain derivation
@@ -73,6 +83,7 @@ EXCLUDED_ATS_AND_GENERIC_DOMAINS: frozenset[str] = frozenset(
         "cinode.com",
         "cinode.market",
         "brainville.com",
+        "aplitrak.com",
         "gmail.com",
         "hotmail.com",
         "outlook.com",
@@ -99,6 +110,7 @@ class EmployerGroup:
     heuristic: HeuristicEvaluation
     discovery_source: str = "platsbanken"
     hiring_signal_mode: str = "platsbanken_tracked"
+    employer_type: str = "consultancy"
     curated_careers_url: str | None = None
     curated_verticals_ensure: tuple[str, ...] = ()
 
@@ -346,12 +358,18 @@ def _build_posting_rows_for_group(
     detected_langs: list[str] = []
     roles_30d = 0
     roles_90d = len(all_90d)
+    today_utc = dt.datetime.now(dt.timezone.utc).date()
 
     for ad in all_90d:
         ad_id = str(ad.get("id") or "").strip()
         if not ad_id:
             continue
         is_live = ad_id in live_ids
+        deadline_raw = ad.get("application_deadline")
+        if is_live and deadline_raw:
+            deadline_dt = _parse_iso_dt(str(deadline_raw))
+            if deadline_dt and deadline_dt.date() < today_utc:
+                is_live = False
         headline = str(ad.get("headline") or "").strip()
         desc_text = str((ad.get("description") or {}).get("text") or "").strip()
         lang, conf, _ = detect_ad_language(headline, desc_text)
@@ -367,7 +385,7 @@ def _build_posting_rows_for_group(
         muni_name = str(wp_addr.get("municipality") or region.primaryMunicipality.name)
         county_code = str(wp_addr.get("region_code") or region.county.code)
         occ_label = (ad.get("occupation") or {}).get("label")
-        app_url = (ad.get("application_details") or {}).get("url")
+        app_url = extract_valid_application_url(ad)
         source_url = str(ad.get("webpage_url") or f"https://arbetsformedlingen.se/platsbanken/annonser/{ad_id}")
 
         posting_rows.append(
@@ -384,10 +402,10 @@ def _build_posting_rows_for_group(
                 "municipality_name": muni_name,
                 "occupation_label": str(occ_label) if occ_label else None,
                 "number_of_vacancies": int(ad.get("number_of_vacancies") or 1),
-                "application_url": str(app_url) if app_url else None,
+                "application_url": app_url,
                 "source_url": source_url,
                 "published_at": pub_str,
-                "application_deadline_at": ad.get("application_deadline"),
+                "application_deadline_at": deadline_raw,
                 "removed_at": None if is_live else str(ad.get("removed_date") or utc_now_iso()),
                 "is_active": is_live,
             }
@@ -559,13 +577,129 @@ def _discover_region_batch(
         f"{len(groups)} employers -> {len(batch)} qualifying firms selected.",
         flush=True,
     )
-    return batch, stats
+    return batch, stats, live_raw_ads, hist_raw_ads
+
+
+def _discover_direct_region_batch(
+    region: RegionConfig,
+    *,
+    live_raw_ads: list[dict[str, Any]],
+    hist_raw_ads: list[dict[str, Any]],
+    limit: int = 120,
+    min_live_ads: int = 1,
+    exclude_orgs: set[str],
+    registries: dict[str, RegistryMatch],
+) -> tuple[list[EmployerGroup], dict[str, Any]]:
+    """Evaluate private high-signal Direct Employers from regional JobTech ads."""
+    live_by_org: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    hist_by_org: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+    for ad in live_raw_ads:
+        org_nr = normalize_org_nr((ad.get("employer") or {}).get("organization_number"), require_legal_entity=True)
+        if org_nr:
+            live_by_org[org_nr].append(ad)
+    for ad in hist_raw_ads:
+        org_nr = normalize_org_nr((ad.get("employer") or {}).get("organization_number"), require_legal_entity=True)
+        if org_nr:
+            hist_by_org[org_nr].append(ad)
+
+    candidates: list[EmployerGroup] = []
+    for org_nr in sorted(live_by_org.keys()):
+        if org_nr in exclude_orgs:
+            continue
+        live_ads = live_by_org[org_nr]
+        hist_ads = hist_by_org.get(org_nr, [])
+        first_emp = live_ads[0].get("employer") or {}
+        legal_name = str(first_emp.get("name") or org_nr).strip()
+        reg = registries.get(org_nr)
+
+        seen_90d: dict[str, dict[str, Any]] = {}
+        for ad in hist_ads:
+            if ad.get("id"):
+                seen_90d[str(ad["id"])] = ad
+        for ad in live_ads:
+            if ad.get("id"):
+                seen_90d[str(ad["id"])] = ad
+        eval_ads = list(seen_90d.values())
+
+        heuristic = evaluate_direct_employer_candidate(
+            org_nr,
+            legal_name,
+            eval_ads,
+            reg,
+            live_ads_count=len(live_ads),
+            min_live_ads=min_live_ads,
+        )
+        if not heuristic.is_candidate:
+            continue
+        candidates.append(
+            EmployerGroup(
+                org_nr=org_nr,
+                legal_name=legal_name,
+                display_name=legal_name,
+                live_ads=live_ads,
+                hist_ads=hist_ads,
+                candidate_urls=_derive_candidate_urls(live_ads + hist_ads, reg),
+                registry=reg,
+                heuristic=heuristic,
+                discovery_source="platsbanken",
+                hiring_signal_mode="platsbanken_tracked",
+                employer_type="direct_employer",
+            )
+        )
+
+    candidates.sort(
+        key=lambda g: (
+            -(len(g.live_ads) * 3 + len(g.all_ads_90d)),
+            -g.heuristic.persona_score,
+            -len(g.live_ads),
+            g.org_nr,
+        )
+    )
+    selected = candidates[:limit]
+    stats = {
+        "region_id": region.id,
+        "display_name": region.displayName,
+        "live_ads": len(live_raw_ads),
+        "hist_ads": len(hist_raw_ads),
+        "direct_candidates_meeting_threshold": len(candidates),
+        "selected_direct_employers": len(selected),
+    }
+    print(
+        f"[ETL-DIRECT:{region.id}] {region.displayName}: {len(candidates)} private direct candidates "
+        f"(>= {min_live_ads} live ads) -> top {len(selected)} selected.",
+        flush=True,
+    )
+    return selected, stats
+
+
+def _load_existing_consultancy_orgs(db_path: Path) -> set[str]:
+    if not db_path.exists():
+        return set()
+    conn = get_connection(db_path)
+    try:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(companies);").fetchall()}
+        if "employer_type" in cols:
+            rows = conn.execute(
+                "SELECT org_nr FROM companies WHERE is_directory_eligible = 1 AND employer_type = 'consultancy'"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT org_nr FROM companies WHERE is_directory_eligible = 1"
+            ).fetchall()
+        return {row[0] for row in rows}
+    finally:
+        conn.close()
 
 
 def run_pipeline(
     *,
     limit: int = 90,
     regions: str = "gothenburg",
+    include_direct: bool = False,
+    direct_only: bool = False,
+    direct_limit: int = 120,
+    direct_min_live: int = 1,
     discover_only: bool = False,
     refresh_jobtech: bool = False,
     refresh_registries: bool = False,
@@ -580,9 +714,10 @@ def run_pipeline(
     rt = get_runtime_settings()
     target_regions = _parse_target_regions(regions)
 
+    mode_label = "DIRECT_ONLY" if direct_only else ("CONSULTANCY+DIRECT" if include_direct else "CONSULTANCY_ONLY")
     print(
         f"[ETL] Brand={cfg.brand.name} | Regions={[r.id for r in target_regions]} | "
-        f"Mode={'DISCOVER_ONLY' if discover_only else 'FULL_ETL'}",
+        f"Scope={mode_label} | Run={'DISCOVER_ONLY' if discover_only else 'FULL_ETL'}",
         flush=True,
     )
 
@@ -591,20 +726,69 @@ def run_pipeline(
     if CURATED_FLAGSHIPS_PATH.exists():
         curated_entries = json.loads(CURATED_FLAGSHIPS_PATH.read_text(encoding="utf-8"))
 
+    existing_consultancy_orgs = _load_existing_consultancy_orgs(rt.sqlite_db_path) if direct_only else set()
+
     # 1. Discover & persona-filter per region
     regional_batches: dict[str, list[EmployerGroup]] = {}
     regional_stats: dict[str, dict[str, Any]] = {}
     for region in target_regions:
-        batch, stats = _discover_region_batch(
-            region,
-            limit=limit,
-            registries=registries,
-            curated_entries=curated_entries,
-            app_config=cfg,
-            settings=rt,
-            refresh_jobtech=refresh_jobtech,
-            include_historical=include_historical,
-        )
+        if direct_only:
+            live_raw_ads = fetch_active_region_ads(
+                region,
+                app_config=cfg,
+                settings=rt,
+                refresh=refresh_jobtech,
+            )
+            hist_raw_ads: list[dict[str, Any]] = []
+            if include_historical:
+                try:
+                    hist_raw_ads = fetch_historical_region_ads(
+                        region,
+                        app_config=cfg,
+                        settings=rt,
+                        refresh=refresh_jobtech,
+                    )
+                except Exception as exc:
+                    print(
+                        f"[ETL-DIRECT:{region.id}] Warning: Historical API unavailable ({exc}).",
+                        flush=True,
+                    )
+            batch: list[EmployerGroup] = []
+            d_batch, d_stats = _discover_direct_region_batch(
+                region,
+                live_raw_ads=live_raw_ads,
+                hist_raw_ads=hist_raw_ads,
+                limit=direct_limit,
+                min_live_ads=direct_min_live,
+                exclude_orgs=existing_consultancy_orgs,
+                registries=registries,
+            )
+            batch.extend(d_batch)
+            stats = d_stats
+        else:
+            batch, stats, live_raw_ads, hist_raw_ads = _discover_region_batch(
+                region,
+                limit=limit,
+                registries=registries,
+                curated_entries=curated_entries,
+                app_config=cfg,
+                settings=rt,
+                refresh_jobtech=refresh_jobtech,
+                include_historical=include_historical,
+            )
+            if include_direct:
+                c_orgs = existing_consultancy_orgs | {g.org_nr for g in batch}
+                d_batch, d_stats = _discover_direct_region_batch(
+                    region,
+                    live_raw_ads=live_raw_ads,
+                    hist_raw_ads=hist_raw_ads,
+                    limit=direct_limit,
+                    min_live_ads=direct_min_live,
+                    exclude_orgs=c_orgs,
+                    registries=registries,
+                )
+                batch.extend(d_batch)
+                stats["selected_direct_employers"] = d_stats["selected_direct_employers"]
         regional_batches[region.id] = batch
         regional_stats[region.id] = stats
 
@@ -626,6 +810,7 @@ def run_pipeline(
                     heuristic=g.heuristic,
                     discovery_source=g.discovery_source,
                     hiring_signal_mode=g.hiring_signal_mode,
+                    employer_type=g.employer_type,
                     curated_careers_url=g.curated_careers_url,
                     curated_verticals_ensure=g.curated_verticals_ensure,
                 )
@@ -645,16 +830,20 @@ def run_pipeline(
                     )
 
     existing_db_enrichments = _load_existing_enrichment_orgs(rt.sqlite_db_path, rt.data_cache_dir)
-    disk_cached_orgs = _disk_cached_enrichment_orgs(rt.data_cache_dir)
-    known_enriched_orgs = set(existing_db_enrichments.keys()) | disk_cached_orgs
 
-    new_unique_orgs = sorted(org for org in merged_by_org if org not in known_enriched_orgs)
-    reused_orgs = sorted(org for org in merged_by_org if org in known_enriched_orgs)
+    def _is_org_reused(org: str) -> bool:
+        group = merged_by_org[org]
+        expected_ver = DIRECT_PROMPT_VERSION if group.employer_type == "direct_employer" else PROMPT_VERSION
+        row = existing_db_enrichments.get(org)
+        return row is not None and str(row.get("prompt_version")) == expected_ver
+
+    new_unique_orgs = sorted(org for org in merged_by_org if not _is_org_reused(org))
+    reused_orgs = sorted(org for org in merged_by_org if _is_org_reused(org))
 
     for rid, rstats in regional_stats.items():
         r_orgs = {g.org_nr for g in regional_batches[rid]}
-        rstats["new_unique_orgs"] = len([o for o in r_orgs if o not in known_enriched_orgs])
-        rstats["reused_existing_orgs"] = len([o for o in r_orgs if o in known_enriched_orgs])
+        rstats["new_unique_orgs"] = len([o for o in r_orgs if not _is_org_reused(o)])
+        rstats["reused_existing_orgs"] = len([o for o in r_orgs if _is_org_reused(o)])
 
     if discover_only:
         sample_new = [
@@ -723,8 +912,15 @@ def run_pipeline(
             live_count = len(agg_live_ids)
             roles_90d = len(agg_all_90d_ids)
 
-            if not refresh_llm and org_nr in existing_db_enrichments:
-                existing_enr = existing_db_enrichments[org_nr]
+            expected_prompt_ver = (
+                DIRECT_PROMPT_VERSION if g.employer_type == "direct_employer" else PROMPT_VERSION
+            )
+            existing_enr = existing_db_enrichments.get(org_nr)
+            if (
+                not refresh_llm
+                and existing_enr is not None
+                and str(existing_enr.get("prompt_version")) == expected_prompt_ver
+            ):
                 reused_db_enrichments_count += 1
                 res = CompanyEnrichmentResult(
                     is_consulting_or_staffing=bool(existing_enr["is_consulting_or_staffing"]),
@@ -773,6 +969,7 @@ def run_pipeline(
                     website_url=g.candidate_urls[0] if g.candidate_urls else None,
                     candidate_website_urls=g.candidate_urls[1:],
                     job_postings=sampled_ads_for_llm,
+                    employer_mode=g.employer_type,
                     refresh_web=refresh_web,
                     retry_failed_web=retry_failed_web,
                     refresh_llm=refresh_llm,
@@ -796,26 +993,49 @@ def run_pipeline(
                 or (res.kollektivavtal_signal is True)
             )
             is_curated = g.discovery_source == "curated_flagship"
-            is_verified_consulting = bool(res.is_consulting_or_staffing) or has_kf or has_if or is_curated
-            final_model = res.company_model
-            if is_verified_consulting and final_model is None and (has_kf or has_if or is_curated):
-                final_model = g.heuristic.suspected_model
-
-            if is_verified_consulting and not is_curated and len(res.verticals) == 0:
-                is_eligible = False
-                elig_status = "excluded_out_of_scope"
-                excl_reason = "no_target_verticals"
-                excluded_by_llm += 1
-            elif is_verified_consulting:
-                is_eligible = True
-                elig_status = "eligible"
-                excl_reason = None
-                eligible_stored += 1
+            is_direct = g.employer_type == "direct_employer"
+            if is_direct:
+                is_verified_private_direct = not bool(res.is_consulting_or_staffing) and not (has_kf or has_if)
+                if is_verified_private_direct and len(res.verticals) > 0:
+                    is_eligible = True
+                    elig_status = "eligible"
+                    excl_reason = None
+                    final_employer_type = "direct_employer"
+                    final_model = None
+                    eligible_stored += 1
+                else:
+                    is_eligible = False
+                    elig_status = "excluded_out_of_scope"
+                    excl_reason = (
+                        "llm_classified_as_consulting_or_staffing"
+                        if (bool(res.is_consulting_or_staffing) or has_kf or has_if)
+                        else "no_target_verticals"
+                    )
+                    final_employer_type = "direct_employer"
+                    final_model = None
+                    excluded_by_llm += 1
             else:
-                is_eligible = False
-                elig_status = "excluded_direct_employer"
-                excl_reason = "llm_verified_non_consulting"
-                excluded_by_llm += 1
+                is_verified_consulting = bool(res.is_consulting_or_staffing) or has_kf or has_if or is_curated
+                final_employer_type = "consultancy"
+                final_model = res.company_model
+                if is_verified_consulting and final_model is None and (has_kf or has_if or is_curated):
+                    final_model = g.heuristic.suspected_model
+
+                if is_verified_consulting and not is_curated and len(res.verticals) == 0:
+                    is_eligible = False
+                    elig_status = "excluded_out_of_scope"
+                    excl_reason = "no_target_verticals"
+                    excluded_by_llm += 1
+                elif is_verified_consulting:
+                    is_eligible = True
+                    elig_status = "eligible"
+                    excl_reason = None
+                    eligible_stored += 1
+                else:
+                    is_eligible = False
+                    elig_status = "excluded_direct_employer"
+                    excl_reason = "llm_verified_non_consulting"
+                    excluded_by_llm += 1
 
             final_careers_url = g.curated_careers_url or res.extracted_careers_url
             logo_url = next(
@@ -837,6 +1057,7 @@ def run_pipeline(
                     "exclusion_reason": excl_reason,
                     "discovery_source": g.discovery_source,
                     "hiring_signal_mode": g.hiring_signal_mode,
+                    "employer_type": final_employer_type,
                     "company_model": final_model,
                     "summary_en": res.summary_en,
                     "hq_municipality": g.registry.hq_municipality if g.registry else None,
@@ -883,18 +1104,23 @@ def run_pipeline(
                 llm_model=llm_model,
             )
 
+            model_tag = final_model or ("DIRECT" if is_direct and is_eligible else "EXCLUDED")
             print(
                 f"  [{idx:03d}/{len(all_global_orgs):03d}] [{cache_tag}] {g.org_nr} | {g.display_name[:30]:<30} | "
-                f"model={str(final_model or 'EXCLUDED'):<14} | regions={','.join(org_regions_presence[org_nr])}",
+                f"model={model_tag:<14} | regions={','.join(org_regions_presence[org_nr])}",
                 flush=True,
             )
 
         # 4. Sync per-region postings & `company_regions` metrics for processed regions
         for region in target_regions:
             kept_orgs_for_region: list[str] = []
+            region_live_ad_ids: set[str] = set()
             for rg in regional_batches[region.id]:
                 posting_rows, r_langs, r_30d, r_90d = _build_posting_rows_for_group(
                     rg, region=region, cutoff_30d=cutoff_30d
+                )
+                region_live_ad_ids.update(
+                    str(row["ad_id"]) for row in posting_rows if row.get("is_active")
                 )
                 r_lang_stats = compute_language_stats(r_langs)
                 r_live_count = len(rg.live_ads)
@@ -917,7 +1143,15 @@ def run_pipeline(
                     },
                 )
                 kept_orgs_for_region.append(rg.org_nr)
-            prune_company_regions(conn, region.id, kept_orgs_for_region)
+            prune_scope = "direct_employer" if direct_only else (None if include_direct else "consultancy")
+            prune_company_regions(conn, region.id, kept_orgs_for_region, employer_type=prune_scope)
+            deactivate_stale_postings(
+                conn,
+                region.id,
+                region_live_ad_ids,
+                employer_type=prune_scope,
+                mark_missing_inactive=refresh_jobtech,
+            )
 
         # Reconcile `is_directory_eligible`: eligible iff company has >= 1 active `company_regions` row AND isn't excluded
         conn.execute(
@@ -972,6 +1206,28 @@ def main() -> int:
         action="store_true",
         help="Fetch JobTech ads and report new unique org_nr counts without calling LLM or writing SQLite.",
     )
+    parser.add_argument(
+        "--include-direct",
+        action="store_true",
+        help="Also discover and enrich private high-signal Direct Employers alongside Consultancies.",
+    )
+    parser.add_argument(
+        "--direct-only",
+        action="store_true",
+        help="Discover and enrich ONLY private high-signal Direct Employers (preserving existing Consultancies).",
+    )
+    parser.add_argument(
+        "--direct-limit",
+        type=int,
+        default=120,
+        help="Target cap of private Direct Employers per hub (default: 120).",
+    )
+    parser.add_argument(
+        "--direct-min-live",
+        type=int,
+        default=1,
+        help="Minimum live ads required for a Direct Employer candidate per hub (default: 1).",
+    )
     parser.add_argument("--refresh-jobtech", action="store_true", help="Re-fetch live & historical JobTech ads.")
     parser.add_argument("--refresh-registries", action="store_true", help="Re-fetch Almega/IF registries.")
     parser.add_argument("--refresh-web", action="store_true", help="Re-fetch all company web pages.")
@@ -984,6 +1240,10 @@ def main() -> int:
     run_pipeline(
         limit=args.limit,
         regions=args.regions,
+        include_direct=args.include_direct,
+        direct_only=args.direct_only,
+        direct_limit=args.direct_limit,
+        direct_min_live=args.direct_min_live,
         discover_only=args.discover_only,
         refresh_jobtech=args.refresh_jobtech,
         refresh_registries=args.refresh_registries,

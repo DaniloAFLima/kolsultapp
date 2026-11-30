@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import type { DirectoryFiltersState, MetaResponse, SortOption } from '../api/types';
+import { MODEL_DISPLAY_LABELS } from './modelBadgeStyles';
 
 interface ActiveFilterBarProps {
   totalMatching: number;
@@ -31,7 +32,12 @@ export function ActiveFilterBar({
     chips.push({ key: `q:${filters.q}`, type: 'q', label: `Search: "${filters.q.trim()}"` });
   }
   for (const m of filters.model) {
-    chips.push({ key: `model:${m}`, type: 'model', value: m, label: m });
+    chips.push({
+      key: `model:${m}`,
+      type: 'model',
+      value: m,
+      label: MODEL_DISPLAY_LABELS[m] ?? m,
+    });
   }
   if (filters.min_en !== null) {
     chips.push({ key: `min_en:${filters.min_en}`, type: 'min_en', label: `${filters.min_en}%+ English` });

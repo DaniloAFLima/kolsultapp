@@ -17,7 +17,7 @@ import { formatOrgNrDisplay } from '../config/appConfig';
 import type { ShortlistEntry, ShortlistStatus } from '../hooks/useShortlist';
 import { CompanyLogo } from './CompanyLogo';
 import { EnglishMeter } from './EnglishMeter';
-import { MODEL_BADGE_FALLBACK, MODEL_BADGE_STYLES } from './modelBadgeStyles';
+import { getFirmTypeBadgeStyle, getFirmTypeLabel } from './modelBadgeStyles';
 
 interface CompanyDetailDrawerProps {
   orgNr: string | null;
@@ -150,13 +150,14 @@ export function CompanyDetailDrawer({
                 <h2 className="font-heading text-xl font-bold tracking-[-0.01em] text-slate-900">
                   {detail ? detail.display_name : 'Loading company...'}
                 </h2>
-                {detail?.company_model && (
+                {detail && getFirmTypeLabel(detail.company_model, detail.employer_type) && (
                   <span
-                    className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${
-                      MODEL_BADGE_STYLES[detail.company_model] ?? MODEL_BADGE_FALLBACK
-                    }`}
+                    className={`rounded-md border px-2 py-0.5 text-xs font-semibold ${getFirmTypeBadgeStyle(
+                      detail.company_model,
+                      detail.employer_type
+                    )}`}
                   >
-                    {detail.company_model}
+                    {getFirmTypeLabel(detail.company_model, detail.employer_type)}
                   </span>
                 )}
               </div>
@@ -571,6 +572,25 @@ export function CompanyDetailDrawer({
                     ) : (
                       <ul className="mt-2.5 divide-y divide-slate-200/80 rounded-lg border border-slate-200/80 bg-white shadow-xs">
                         {displayedPostings.map((job) => {
+                          const toValidHttpUrl = (raw: string | null | undefined): string | null => {
+                            if (!raw) return null;
+                            const trimmed = raw.trim();
+                            return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+                          };
+                          const directApplicationUrl = toValidHttpUrl(job.application_url);
+                          const companyFallbackUrl =
+                            toValidHttpUrl(detail.careers_url) || toValidHttpUrl(detail.website_url);
+                          const platsbankenUrl = toValidHttpUrl(job.source_url);
+                          const primaryUrl =
+                            directApplicationUrl ||
+                            companyFallbackUrl ||
+                            platsbankenUrl ||
+                            job.source_url;
+                          const primaryTitle = directApplicationUrl
+                            ? 'Open direct employer application page'
+                            : companyFallbackUrl
+                              ? 'Open company careers page'
+                              : 'Open on Platsbanken';
                           const translateUrl = `https://translate.google.com/translate?sl=sv&tl=en&u=${encodeURIComponent(
                             job.source_url
                           )}`;
@@ -581,9 +601,11 @@ export function CompanyDetailDrawer({
                             >
                               <div className="min-w-0">
                                 <a
-                                  href={job.application_url || job.source_url}
+                                  href={primaryUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
+                                  title={primaryTitle}
+                                  data-testid={`primary-ad-link-${job.ad_id}`}
                                   className="text-sm font-medium text-[#0F172A] hover:text-[#0F766E] hover:underline"
                                 >
                                   {job.headline}
@@ -623,15 +645,19 @@ export function CompanyDetailDrawer({
                                     <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                                   </a>
                                 )}
-                                <a
-                                  href={job.source_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  aria-label={`Open Platsbanken ad for ${job.headline}`}
-                                  className="rounded p-1.5 text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
-                                >
-                                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                                </a>
+                                {platsbankenUrl && platsbankenUrl !== primaryUrl && (
+                                  <a
+                                    href={platsbankenUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    data-testid={`platsbanken-ad-${job.ad_id}`}
+                                    aria-label={`Open Platsbanken ad for ${job.headline}`}
+                                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+                                  >
+                                    <span>Platsbanken</span>
+                                    <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                                  </a>
+                                )}
                               </div>
                             </li>
                           );

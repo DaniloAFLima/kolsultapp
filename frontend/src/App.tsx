@@ -74,6 +74,7 @@ export function App() {
     setSort,
     setPage,
     setRegion,
+    setMode,
     openCompanyDrawer,
     closeCompanyDrawer,
     clearAllFilters,
@@ -105,11 +106,11 @@ export function App() {
     return map;
   }, [taxonomy.trustBadges]);
 
-  // Fetch /api/v1/meta whenever active hub changes
+  // Fetch /api/v1/meta whenever active hub or employer mode changes
   useEffect(() => {
     const controller = new AbortController();
     setMetaError(null);
-    fetchMeta(filters.region, controller.signal)
+    fetchMeta(filters.region, filters.mode, controller.signal)
       .then((res) => {
         setMeta(res);
       })
@@ -118,7 +119,7 @@ export function App() {
         setMetaError(err instanceof ApiError ? err.message : 'Failed to load directory metadata.');
       });
     return () => controller.abort();
-  }, [filters.region, retryCounter]);
+  }, [filters.region, filters.mode, retryCounter]);
 
   // Fetch /api/v1/companies whenever URL filters or shortlist selection change
   const shortlistKey = filters.shortlist ? shortlistOrgNrs.join(',') : '';
@@ -286,7 +287,9 @@ export function App() {
         tagline={tagline}
         availableRegions={availableRegions}
         selectedRegion={filters.region}
+        selectedMode={filters.mode}
         onSelectRegion={setRegion}
+        onSelectMode={setMode}
         datasetStats={meta?.datasetStats ?? null}
         searchInput={searchInput}
         onSearchChange={updateSearchInput}

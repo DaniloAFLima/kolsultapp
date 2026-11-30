@@ -25,7 +25,9 @@ CREATE TABLE IF NOT EXISTS companies (
     hiring_signal_mode              TEXT NOT NULL DEFAULT 'platsbanken_tracked'
         CHECK (hiring_signal_mode IN ('platsbanken_tracked', 'career_site_only', 'broker_portal')),
 
-    -- Canonical Swedish Consulting Market Classification (NULL if unverified)
+    -- Canonical Swedish Consulting Market Classification (NULL if unverified or direct_employer)
+    employer_type                   TEXT NOT NULL DEFAULT 'consultancy'
+        CHECK (employer_type IN ('consultancy', 'direct_employer')),
     company_model                   TEXT
         CHECK (company_model IS NULL OR company_model IN (
             'Konsultbolag', 'Bemanning', 'Konsultmäklare', 'Hybrid'
